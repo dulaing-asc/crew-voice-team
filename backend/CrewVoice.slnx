@@ -1,0 +1,33 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BuildingBlocks/BuildingBlocks.csproj" />
+    <Project Path="src/Host/Host.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Responses/">
+    <Project Path="src/Modules/Responses/Responses.Api/Responses.Api.csproj" />
+    <Project Path="src/Modules/Responses/Responses.Application/Responses.Application.csproj" />
+    <Project Path="src/Modules/Responses/Responses.Contracts/Responses.Contracts.csproj" />
+    <Project Path="src/Modules/Responses/Responses.Domain/Responses.Domain.csproj" />
+    <Project Path="src/Modules/Responses/Responses.Infrastructure/Responses.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Surveys/">
+    <Project Path="src/Modules/Surveys/Surveys.Api/Surveys.Api.csproj" />
+    <Project Path="src/Modules/Surveys/Surveys.Application/Surveys.Application.csproj" />
+    <Project Path="src/Modules/Surveys/Surveys.Contracts/Surveys.Contracts.csproj" />
+    <Project Path="src/Modules/Surveys/Surveys.Domain/Surveys.Domain.csproj" />
+    <Project Path="src/Modules/Surveys/Surveys.Infrastructure/Surveys.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Users/">
+    <Project Path="src/Modules/Users/Users.Api/Users.Api.csproj" />
+    <Project Path="src/Modules/Users/Users.Application/Users.Application.csproj" />
+    <Project Path="src/Modules/Users/Users.Contracts/Users.Contracts.csproj" />
+    <Project Path="src/Modules/Users/Users.Domain/Users.Domain.csproj" />
+    <Project Path="src/Modules/Users/Users.Infrastructure/Users.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ArchitectureTests/ArchitectureTests.csproj" />
+    <Project Path="tests/IntegrationTests/IntegrationTests.csproj" />
+    <Project Path="tests/UnitTests/UnitTests.csproj" />
+  </Folder>
+</Solution>

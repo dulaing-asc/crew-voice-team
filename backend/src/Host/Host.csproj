@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Modules\Users\Users.Api\Users.Api.csproj" />
+    <ProjectReference Include="..\Modules\Users\Users.Infrastructure\Users.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Surveys\Surveys.Api\Surveys.Api.csproj" />
+    <ProjectReference Include="..\Modules\Surveys\Surveys.Infrastructure\Surveys.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Responses\Responses.Api\Responses.Api.csproj" />
+    <ProjectReference Include="..\Modules\Responses\Responses.Infrastructure\Responses.Infrastructure.csproj" />
+    <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
+  </ItemGroup>
+
+</Project>
