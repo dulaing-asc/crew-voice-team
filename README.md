@@ -57,7 +57,22 @@ docker-compose.yml
 
 ## Getting started
 
-Prerequisites: .NET SDK, Node.js and npm, and Docker (for local PostgreSQL once `docker-compose.yml` is filled in).
+Prerequisites: .NET SDK, Node.js and npm, and Docker.
+
+**Database**
+
+```bash
+cp .env.example .env     # then set local-only passwords
+docker compose up -d     # PostgreSQL 17 on 127.0.0.1:5432
+```
+
+The first start creates the four module schemas (`users`, `surveys`, `responses`, `conversations`), each with its own login role (`users_app`, and so on) limited to that schema. Example connection string for the Users module:
+
+```text
+Host=localhost;Port=5432;Database=crewvoice;Username=users_app;Password=<USERS_DB_PASSWORD from .env>
+```
+
+Run `docker compose down -v` to wipe the data and start fresh.
 
 **Backend**
 
@@ -76,8 +91,6 @@ npm run build    # type-check and build
 npm run lint
 ```
 
-`docker-compose.yml` is currently empty.
-
 ## Ground rules
 
 - **Never commit secrets**, connection strings, `.env` files, or real employee data (names, emails, survey answers, thread text). Test data is synthetic.
@@ -93,7 +106,7 @@ Work follows trunk-based development: short-lived branches, reviewed pull reques
 - Commits and PR titles: Conventional Commits with the module as scope, for example `feat(surveys): version published question packs`
 - PRs that touch the anonymous endpoints, crypto, logging, or the Responses and Conversations modules need the `privacy-review` label
 
-Full details are in [docs/commit-and-branch-guidelines.md](docs/commit-and-branch-guidelines.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the short version and [docs/commit-and-branch-guidelines.md](docs/commit-and-branch-guidelines.md) for the full rules. PR titles and descriptions are checked automatically.
 
 ## Documentation
 
