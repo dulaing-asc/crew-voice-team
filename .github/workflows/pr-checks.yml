@@ -1,0 +1,35 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-description:
+    name: Title and description
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate title and linked story
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          scopes='users|surveys|responses|conversations|blocks|web-employee|web-admin|web|db|infra|ci'
+          types='feat|fix|refactor|test|docs|chore|infra|ci|hotfix'
+          title_re="^(${types})(\((${scopes})\))?!?: [a-z0-9].*[^.]$"
+          status=0
+
+          if [ "${#PR_TITLE}" -gt 72 ] || ! [[ "$PR_TITLE" =~ $title_re ]]; then
+            echo "::error title=PR title::Use a Conventional Commit, max 72 chars, lowercase, no full stop: <type>(<scope>): <subject>. Types: ${types}. Scopes: ${scopes}."
+            status=1
+          fi
+
+          if ! grep -Eiq '^closes +#[0-9]+' <<<"$PR_BODY"; then
+            echo "::error title=PR description::Link the story with 'Closes #<number>' under '## Story'."
+            status=1
+          fi
+
+          exit $status
