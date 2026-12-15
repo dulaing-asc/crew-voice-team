@@ -34,3 +34,6 @@ Thumbs.db
 # Claude Code (personal)
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Local-only docs
+docs/local/
