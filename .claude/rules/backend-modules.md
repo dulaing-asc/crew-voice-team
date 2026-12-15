@@ -10,7 +10,7 @@ paths:
 Modules per the newest diagram: **Identity** (stateless, no database),
 **Surveys**, **Responses**, **Feedback**, plus the **audit** schema.
 All four modules are scaffolded (five empty projects each). The audit schema
-has no module code yet. Ask before restructuring.
+has no module code yet. Make structural changes in small pull requests.
 
 Layout for a data module: `<M>.Contracts`, `<M>.Api`, `<M>.Application`,
 `<M>.Domain`, `<M>.Infrastructure`. Identity has no `Domain` data model and no
@@ -66,14 +66,19 @@ Module calls (through Contracts only):
 - No cross-schema foreign keys, joins or navigation properties. An ID that
   points into another schema is a plain `uuid` column, validated in
   application code.
-- Connection strings use the module's own role, never the admin login
-  (`crewvoice_admin`).
-- **Open question: the audit write.** `IAuditLog.Record` must run in the
-  same transaction as the HR action, but each module's login is limited to
-  its own schema and no `DbContext` may map another schema. Options: grant
-  each module role INSERT-only on `audit.hr_action`, or have the module
-  write the audit row through its own connection. Decide before wiring it.
-- Which login runs migrations is not decided. Ask before wiring it.
+- Each schema has two logins: `<module>_owner` (owns the schema, used only by
+  the migration bundle) and `<module>_app` (runtime, data access only, via
+  default privileges). Connection strings in app config use `<module>_app`,
+  never `_owner` and never the admin login (`crewvoice_admin`).
+- Migrations run in the deploy pipeline as an EF migration bundle, never at
+  app startup. This keeps schema-changing rights out of the running app.
+- **Audit write.** `IAuditLog.Record` (BuildingBlocks) inserts into
+  `audit.hr_action` with plain SQL on the module's own connection and
+  transaction, so the row commits or rolls back with the HR action. Every
+  `<module>_app` login has INSERT-only on `audit.hr_action`; a trigger rejects
+  UPDATE and DELETE. The app generates the row ID (no `RETURNING`). No module
+  `DbContext` maps the audit table. HR Admin reads the log through a separate
+  SELECT-only `audit_app` login.
 - Never use `EnableSensitiveDataLogging`.
 
 ## Code
@@ -81,15 +86,16 @@ Module calls (through Contracts only):
 - Use the BuildingBlocks clock and ID helpers. Employee data uses dates only,
   never timestamps. Do not call `DateTime.UtcNow` directly for it.
 - Background jobs: open rounds and close rounds (shuffle answers, delete
-  participation, release results if n ≥ 7). Whether they are hosted services
-  or Hangfire is not decided (see root `CLAUDE.md`). Job arguments never
-  carry content.
+  participation, release results if n ≥ 7). They run on Hangfire. Hangfire
+  stores job arguments in its own tables, so pass only an ID such as
+  `roundId`, never identifiers or content. Hangfire uses its own `hangfire`
+  schema with `hangfire_owner` (installs the schema in the deploy step) and
+  `hangfire_app` (runtime) logins.
 - A Contracts method never takes or returns both an employee identity and
   content (see `anonymity.md`).
 - Async all the way, pass `CancellationToken`.
 
-Proposed conventions (not decided in the architecture docs; change if the
-team disagrees):
+Conventions:
 
 - Minimal API endpoints with `TypedResults`, `ProblemDetails` for errors.
 - Sealed classes, records for DTOs, primary constructors.

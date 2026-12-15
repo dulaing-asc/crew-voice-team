@@ -6,8 +6,9 @@ HR runs surveys, reads the shared inbox and tracks results. **Protecting
 employee identity is the central design constraint.** MVP due 31 Dec 2026.
 
 Read first: `README.md`, `CONTRIBUTING.md` and `docs/architecture.md`
-(interim draft, until the Technical Design Document is approved). Four
-decisions in it are still open: see "Open decisions".
+(interim draft, until the Technical Design Document is approved). Its
+section 11 still lists four decisions as open; "Decisions" below records the
+answers the team has given, and they win over it until the document is updated.
 
 ## Architecture in one paragraph
 
@@ -96,22 +97,38 @@ Portal sends answers with the token → Identity validates the token and makes
 transaction → at the round's close date a job shuffles answers, deletes
 participation and releases results if n ≥ 7.
 
-## Open decisions (resolve before building)
+## Decisions
 
-Not decided. Ask, or keep the choice behind one switch. Details and options:
-`docs/architecture.md` §11.
-
-- **OD-1 .NET version**: diagram A says .NET 11, diagram B and the review say
-  .NET 10 LTS. Every `.csproj` targets `net11.0`. Do not change it.
-- **OD-2 Background jobs**: Hangfire (diagram A) or hosted services (diagram B,
-  the review). Write jobs as plain classes; add no job library.
-- **OD-3 Audit write**: how a module writes `audit.hr_action` in the same
-  transaction as the HR action across schemas and logins. Call
-  `IAuditLog.Record` only; create no audit table yet.
-- **OD-4 Entra role values**: roles are Employee, HR, HR Admin; the values in
-  the token and HR Admin's reach are not set. Keep them in one place.
-
-There is no anonymous endpoint group: every call carries a token.
+- **.NET 11.** Every `.csproj` targets `net11.0`. Do not downgrade.
+- **Background jobs use Hangfire** (Hangfire.PostgreSql). Hangfire stores job
+  arguments in its own tables, so arguments carry only an ID such as
+  `roundId`, never identifiers or content. Its tables live in their own
+  `hangfire` schema with their own logins (see Database), so job data never
+  sits in a module schema.
+- **The modules are Identity and Feedback**, not Users and Conversations.
+  Schemas: `surveys`, `responses`, `feedback`, `audit`.
+- **All endpoints are authenticated** (a token on every call). There is no
+  anonymous endpoint group. Treat it that way until told otherwise.
+- **Entra roles** are `Employee`, `CrewVoice.HR` and `CrewVoice.HRAdmin`
+  (the values from the earlier architecture doc). HR Admin has everything HR
+  has, plus read-only access to the audit log. Define the role values once, in
+  BuildingBlocks, and reference them from there.
+- **Audit rows are written on the module's own connection and transaction.**
+  `IAuditLog.Record` (BuildingBlocks) inserts into `audit.hr_action` with
+  plain SQL, so the row commits or rolls back with the HR action. Every
+  module's runtime login has INSERT-only on `audit.hr_action` (no SELECT,
+  UPDATE or DELETE, and a trigger rejects UPDATE and DELETE). The app
+  generates the row ID, so no `RETURNING`. No module `DbContext` maps the
+  audit table. HR Admin reads the log through a separate SELECT-only
+  `audit_app` login. *Why:* a single database transaction is the only way to
+  guarantee an action never succeeds without its log row. An outbox or async
+  write could lose it.
+- **Migrations run in the deploy pipeline, never at app startup.** Each
+  schema has an `<module>_owner` login that owns it and is used only by the
+  EF migration bundle. The running app uses `<module>_app`, which has data
+  access only. *Why:* least privilege. A bug or injection in the app cannot
+  alter or drop tables, and no schema-changing secret sits in app config.
+  Local dev runs the same bundle.
 
 ## Commands
 
@@ -126,9 +143,13 @@ Frontend commands: see `frontend/` once it is scaffolded.
 
 ## Database
 
-One database (`crewvoice`), one schema and one login role per module, each
-limited to its own schema. `crewvoice_admin` is for setup only and must never
-appear in an app connection string. Never read or edit `.env`.
+One database (`crewvoice`). One schema per module (`surveys`, `responses`,
+`feedback`, `audit`) plus `hangfire`. Each schema has two logins:
+`<module>_owner` (migrations only, deploy step) and `<module>_app` (runtime,
+data access only), each limited to its own schema. The local script still
+creates one `<module>_app` role that owns its schema, and has no `hangfire`
+schema or audit grants; update it to this. `crewvoice_admin` is for setup only
+and must never appear in an app connection string. Never read or edit `.env`.
 
 ## Git workflow
 
