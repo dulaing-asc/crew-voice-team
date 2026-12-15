@@ -1,85 +1,96 @@
 # Anonymity rules
 
 Apply to every change. Anonymity is enforced structurally, not by policy.
-Source: `docs/local/ARCHITECTURE.md` (§1.2, §2, §3, §6, §7) and the
-architecture review. Where they differ, the review is newer.
+Source: the "MVP architecture" diagram (newest), then
+`docs/local/ARCHITECTURE.md` and the architecture review. Where they differ,
+the diagram wins. Items marked *(carried over)* come from the older
+architecture doc and are not contradicted by the diagram, but not restated
+there either.
 
 ## Identity
 
-- An **employee** `oid` exists only in the `users` schema and `Users.*`
-  projects. Surveys, Responses and Conversations never hold it: no column, no
-  foreign key, no log, no URL, no telemetry.
-- Other schemas identify an employee only through a one-way HMAC (blind
-  index) or a random value. Key formula:
-  `HMAC(K_purpose, purpose ‖ subject_id ‖ scope_id)`, with a different key
-  per purpose so no two hashed columns can be compared.
-- Exceptions, both deliberate:
-  - `conversations.*` holds **HR** `oid`s (`assigned_hr_oid`, audit log) so HR
-    actions are accountable. Never an employee's.
-  - `users.survey_respondents` records who responded to which survey. It must
-    never join to `responses.survey_response`.
-- A Contracts method must not take or return both an identity and response or
-  message content. Check this on every change to a `*.Contracts` project.
-- Responses never receives the `oid`. Users reads the caller itself through
-  `ICurrentUser` (`IParticipation.TryRecordAsync(surveyId)`).
-- Do not hold identity and answers together in one object, and do not write
-  participation and the response in the same request or transaction.
+- **No employee ID is stored anywhere.** The only IDs in the database are HR
+  staff IDs, in `audit.hr_action` (`hr_oid`, `hr_name`).
+- The Identity module is stateless: it validates the Entra token and makes
+  one-way keys. It has no tables, no schema, no `DbContext`.
+- Employees are recognised only through one-way keys, HMAC with a different
+  Key Vault secret per purpose, so no two keys can be compared:
+  - `part_key` (per round) for participation. Unique per round.
+  - `owner_key` for My voice (`feedback.owner_index`).
+- Other modules get keys only through Identity's Contracts
+  (`IParticipationKeys.ForRound`, `IOwnerKeys.Current`). They never see the
+  employee's ID.
+- A Contracts method must not take or return both an employee identity and
+  content. Check this on every change to a `*.Contracts` project.
+- Roles come from Entra app roles (Employee, HR, HR Admin) through
+  `ICurrentUser`. The app does not assign roles.
+
+## Survey answers
+
+- Answers carry **no key and no timestamp**. They are written to
+  `responses.response_staging` and shuffled into `responses.response` at
+  round close.
+- Participation (`part_key`, unique per round) is stored with the encrypted
+  answer in one transaction, and **deleted when the round closes**.
+- Results are released only after close, and only if n ≥ 7
+  (`responses.round_result`). Keep the threshold in one named constant.
+- Filters must not be combinable to isolate fewer people than the
+  threshold (differencing). Add a test for overlapping cohorts.
+- HR never sees who answered or who didn't.
+
+## Feedback
+
+- `feedback.item` has **no author column**. My voice finds your items through
+  `owner_index` (`owner_key`, encrypted item IDs).
+- Dates only (`sent_on`, `replied_on`, `hr_opened_on`), no timestamps, for
+  employee data.
+- Item and reply bodies are encrypted. One reply per item.
+
+## HR audit log
+
+- `audit.hr_action` is append-only and HR-staff only: who did what, when.
+  Written through `IAuditLog.Record(action, target)` in the same transaction
+  as the action. Never employee data in `target` or anywhere in the log.
+- HR Admin can read the audit log. Nobody can edit or delete rows.
 
 ## Endpoints
 
-- Two groups. **Anonymous**: only `/api/conversations/*`. It sits behind the
-  anonymity guard: reject any `Authorization` header (400), strip cookies,
-  no telemetry SDK on the client.
-- **Survey submission is authenticated** (eligibility and one response per
-  person need identity). Identity stops at the Users module. Recheck this if
-  the review's blocker 2 changes who can post anonymously.
-- The API sets no cookies. App Service ARR affinity and HTTP logs stay off.
-- URLs carry no personal IDs. Use random `case_ref` values (for example
-  `CV-8R2D`), never real IDs or encoded IDs. The thread access code goes in a
-  POST body, never a URL. Any link that must carry something is single-use
-  and expires in minutes.
+- Every request carries an Entra token. `/api/hr/*` needs HR, `/api/admin/*`
+  needs HR Admin. Check roles on the server, never only in the portal.
+- No endpoint accepts or returns another employee's identity.
+- URLs carry no personal IDs and no encoded IDs.
 - Error responses (`ProblemDetails`) must not echo request content.
+- The older anonymous endpoint group (`/api/conversations/*` rejecting any
+  `Authorization` header) is not in the new diagrams. Treat all endpoints as
+  authenticated until the team says otherwise.
 
-## Data and crypto
+## Crypto and secrets
 
-- Response and message content is envelope-encrypted with `EnvelopeCipher`
-  from BuildingBlocks. Never roll your own crypto. Design: AES-256-GCM, a
-  random DEK per batch or thread, a KEK per module in Key Vault, an HMAC over
-  the whole blob, payload length-padded before encryption.
-- Anonymous data uses date-only timestamps and random UUIDv4 identifiers.
-- Writes that must stay unlinkable are batched and shuffled. Do not write
-  response rows with per-row timestamps or in submission order.
-- Separate database credentials per module role. Never use the admin login
-  in app config.
-- Exports and portal pages read only `cohort_insight` and
-  `non_response_rate`.
-
-## Suppression
-
-- Results below the cohort-size threshold are suppressed. The threshold value
-  is not final in the docs (the guidelines use 7 as an example); read it from
-  configuration, never hard-code it.
-- Filters must not be combinable to isolate fewer people than the threshold
-  (differencing attacks). Add a test for overlapping cohorts.
+- Encrypt answers, feedback and replies. Use the shared crypto helpers in
+  BuildingBlocks, never roll your own. *(carried over)* Envelope encryption:
+  AES-256-GCM, a DEK per batch or thread, a KEK per module in Key Vault, an
+  HMAC over the blob, payload length-padded before encryption.
+- Keys and HMAC secrets live in Key Vault, read by the app's Managed
+  Identity. No secrets in code, config or logs.
+- Separate database credentials per module. Never use the admin login in app
+  config.
 
 ## Logging and telemetry
 
-- `Warning` and above in production. No request or response bodies, no
-  headers, no SQL text on dependency telemetry.
-- Never use `EnableSensitiveDataLogging` (CI greps for it).
-- No identifiers in logs. Do not log exception messages that may carry
-  content.
-- The OpenTelemetry scrubbing processor strips IP, user id, `oid` and any
-  field matching `%oid%`, `%email%`, `%code%` before export. Keep App
-  Insights IP masking on. No App Insights JS SDK on anonymous pages.
-- Background job arguments and notifications (Teams, email) never carry
-  content. Notifications are audience-wide.
+- Application Insights gets errors only, scrubbed: no IPs, IDs or content.
+- No request or response bodies, no headers, no SQL text on dependency
+  telemetry.
+- Never use `EnableSensitiveDataLogging` *(carried over: CI greps for it)*.
+- Do not log exception messages that may carry content.
+- Reminder checks (after MVP) run in memory. Nothing stored or logged. Teams
+  messages are the same for everyone and never say who hasn't answered.
+- Job arguments and notifications never carry content.
 
 ## Process
 
-- Test data is synthetic. Never paste real names, answers or thread text.
-- Self-identifying free text (PR-06) is only a UI warning today. It is not
-  solved in code, so do not claim it is.
-- Add the `privacy-review` label when a change touches: anonymous endpoints,
-  crypto, logging or telemetry, job arguments, a `*.Contracts` project, or the
-  Responses or Conversations modules.
+- Test data is synthetic. Never paste real names, answers or feedback text.
+- Not in MVP: email, the Teams bot, Report a concern. Don't build them
+  without a spec.
+- Add the `privacy-review` label when a change touches: keys or crypto,
+  logging or telemetry, a `*.Contracts` project, audit logging, job
+  arguments, or the Responses or Feedback modules.
