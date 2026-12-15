@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Surveys.Application\Surveys.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
