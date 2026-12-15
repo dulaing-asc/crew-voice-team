@@ -1,49 +1,114 @@
 # Crew Voice
 
-Ascentic's internal feedback and survey platform. Employees send questions,
-ideas and concerns, answer surveys and see replies. HR collects, groups and
-tracks them. **Protecting employee identity is the central design constraint.**
-MVP due 31 Dec 2026.
+Ascentic's internal feedback and survey platform. Employees answer surveys
+and send feedback (questions, ideas, suggestions, comments) and see replies.
+HR runs surveys, reads the shared inbox and tracks results. **Protecting
+employee identity is the central design constraint.** MVP due 31 Dec 2026.
 
-Read first: `README.md`, `docs/local/ARCHITECTURE.md` (draft, under review),
-`docs/local/Crew voice architecture meeting summary.md` (newer than the
-architecture doc where they differ), `CONTRIBUTING.md`.
+Read first: `README.md`, `CONTRIBUTING.md`, `docs/local/ARCHITECTURE.md`
+(older draft) and `docs/local/Crew voice architecture meeting summary.md`.
+The two MVP architecture diagrams are newer than both; see "Known conflicts".
 
 ## Architecture in one paragraph
 
-Modular monolith: one .NET API + one React SPA, one PostgreSQL database with
-one schema per module. Modules: `users`, `surveys`, `responses`,
-`conversations`. Each module has five projects: `Contracts`, `Api`,
-`Application`, `Domain`, `Infrastructure` (Clean Architecture). Modules call
-each other in-process, only through `Contracts` interfaces.
+Modular monolith: one ASP.NET Core app on one Azure App Service serving two
+React portals (Employee, HR) from one React project. One PostgreSQL database
+with **one schema and one login per module**. Four modules: **Identity**
+(stateless, stores nothing), **Surveys**, **Responses**, **Feedback**. Modules
+call each other in-process, only through `Contracts` projects. Identity stops
+at the API: the database holds only one-way keys and encrypted content.
+
+## Modules and data
+
+| Module | Owns | Schema |
+| --- | --- | --- |
+| Identity | Validates the Entra token, roles, one-way keys, employee list and count (Graph). Stores nothing. | none |
+| Surveys | Surveys, versions, questions, options, rounds (schedule, state, `eligible_n`) | `surveys` |
+| Responses | Participation, encrypted answers, round results | `responses` |
+| Feedback | Items, one reply per item, HR inbox (pins, topics), `owner_index` for My voice | `feedback` |
+| Audit | Append-only HR activity log (`audit.hr_action`), written through `IAuditLog` in BuildingBlocks | `audit` |
+
+Contracts calls (all in-process, through each module's `Contracts` project):
+
+1. Responses → Surveys: `ISurveyCatalog.GetOpenRoundAsync(roundId)`
+2. Responses → Identity: `IParticipationKeys.ForRound(roundId)`
+3. Feedback → Identity: `IOwnerKeys.Current()`
+4. Surveys → Identity: `IEmployeeDirectory.CountAsync()`
+5. Every module → Identity: `ICurrentUser.IsInRole()`, `ICurrentUser.HrActor`
+6. Every module → BuildingBlocks: `IAuditLog.Record(action, target)`
+7. Close job → Responses, Surveys: `CloseRoundAsync`, `MarkClosedAsync`
+8. Reminder job → Identity, Responses (after MVP): `ListAsync`, `ForRound`,
+   `HasAnswered(part_key)`
 
 ## Layout
 
 ```text
 backend/        .NET solution (CrewVoice.slnx): src/Host, src/BuildingBlocks,
                 src/Modules/<Module>/<Module>.<Layer>, tests/
-frontend/       React + TypeScript + Vite SPA (src/employee, src/hr)
+frontend/       one React + TypeScript project, two portals (employee, hr)
 infrastructure/ Docker init scripts, IaC per environment
 docs/specs/     one numbered spec per feature (source of truth for features)
 docs/adr/       architecture decision records
 docs/local/     architecture, review notes, MVP specification
 ```
 
+Data modules have five projects: `Contracts`, `Api`, `Application`, `Domain`,
+`Infrastructure` (Clean Architecture). Identity has no database, so no
+`DbContext`.
+
 ## Non-negotiable rules (anonymity)
 
-1. Employee identity (`oid`) lives only in the `users` schema and module.
-2. No Contracts method takes or returns both an `oid` and response or
-   message content.
-3. No foreign keys and no `DbContext` mapping across schemas. One `DbContext`
-   and one migration set per module.
-4. A module references another module's `Contracts` project only.
-5. The anonymous endpoint group rejects any `Authorization` header.
-6. Never log, trace or store identifiers, answers or message text. Telemetry
-   is scrubbed.
-7. Never put real employee data in code, tests, fixtures, issues or commits.
-   Test data is synthetic.
+1. **No employee ID is stored anywhere.** Only HR staff IDs, in
+   `audit.hr_action`. Employees are recognised through one-way keys
+   (HMAC, a different Key Vault secret per purpose): `part_key` per round,
+   `owner_key` for My voice.
+2. No Contracts method takes or returns both an employee identity and
+   content.
+3. Answers carry no key and no timestamp. Participation (`part_key`, unique
+   per round) is deleted when the round closes. Answers are staged, then
+   shuffled at close.
+4. Results are released only after close, and only if n ≥ 7.
+5. Feedback has no author column. Dates only for employee data, no
+   timestamps. Feedback, replies and answers are encrypted.
+6. One schema and one `DbContext` per module. No keys across schemas, no
+   cross-schema mapping. A module references another module's `Contracts`
+   only.
+7. Every request carries an Entra token. Roles: Employee, HR (`/api/hr/*`),
+   HR Admin (`/api/admin/*`, audit log read-only). Roles are assigned by IT in
+   Entra, not by the app.
+8. HR actions are logged append-only, in the same transaction as the action,
+   with HR identity only, never employee data.
+9. Never log, trace or store identifiers, answers or message text. Telemetry
+   is errors only and scrubbed (no IPs, IDs or content). Reminder checks run
+   in memory; nothing is stored or logged.
+10. Never put real employee data in code, tests, fixtures, issues or commits.
+    Test data is synthetic.
 
-Details: `.claude/rules/anonymity.md` and `.claude/rules/backend-modules.md`.
+Not in MVP: email, the Teams bot and reminders, Report a concern.
+
+Details: `.claude/rules/anonymity.md`, `backend-modules.md` and `testing.md`.
+
+## Survey submission flow
+
+Portal sends answers with the token → Identity validates the token and makes
+`part_key` (call 2) → Surveys confirms the round is open and loads questions
+(call 1) → Responses saves participation and encrypted answers in one
+transaction → at the round's close date a job shuffles answers, deletes
+participation and releases results if n ≥ 7.
+
+## Known conflicts (resolve before building)
+
+- **.NET version**: newest diagram says .NET 10 LTS; an older one says .NET 11;
+  every `.csproj` targets `net11.0`. Ask before changing.
+- **Background jobs**: one diagram shows Hangfire, the other plain background
+  jobs (the review prefers hosted services). Not decided.
+- **Module and schema names**: diagrams use Identity and Feedback (schemas
+  `surveys`, `responses`, `feedback`, `audit`); older docs, the scaffold and
+  the local database script still use Users, Conversations and `users_app`
+  style roles.
+- **Anonymous endpoint group**: the older architecture had one for
+  `/api/conversations/*`. The diagrams show a token on every call. Treat all
+  endpoints as authenticated until told otherwise.
 
 ## Commands
 
@@ -58,8 +123,7 @@ Frontend commands: see `frontend/` once it is scaffolded.
 
 ## Database
 
-One database (`crewvoice`), four schemas, four login roles
-(`users_app`, `surveys_app`, `responses_app`, `conversations_app`), each
+One database (`crewvoice`), one schema and one login role per module, each
 limited to its own schema. `crewvoice_admin` is for setup only and must never
 appear in an app connection string. Never read or edit `.env`.
 

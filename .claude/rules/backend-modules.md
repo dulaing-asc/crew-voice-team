@@ -7,9 +7,14 @@ paths:
 
 # Backend module rules
 
-Layout per module: `<M>.Contracts`, `<M>.Api`, `<M>.Application`,
-`<M>.Domain`, `<M>.Infrastructure`. Modules: Users, Surveys, Responses
-(scaffolded) and Conversations (not scaffolded yet).
+Modules per the newest diagram: **Identity** (stateless, no database),
+**Surveys**, **Responses**, **Feedback**, plus the **audit** schema.
+The scaffold still has Users, Surveys and Responses; Identity and Feedback
+are not scaffolded yet. Ask before renaming or restructuring.
+
+Layout for a data module: `<M>.Contracts`, `<M>.Api`, `<M>.Application`,
+`<M>.Domain`, `<M>.Infrastructure`. Identity has no `Domain` data model and no
+`Infrastructure` `DbContext`; confirm its project layout before creating it.
 
 ## Project references
 
@@ -28,6 +33,8 @@ test today. Add the tests when you add or change a rule.
 - `Api` references its own `Application` (and `Contracts` if it needs them).
 - No module project references another module's `Api`, `Application`,
   `Domain` or `Infrastructure`.
+- Every module may call Identity (`ICurrentUser`) and `BuildingBlocks`
+  (`IAuditLog`) through their Contracts or interfaces.
 - `BuildingBlocks` references no module.
 - `Host` wires everything together and holds no business logic. It is the
   one allowed exception: it references each module's `Api` and
@@ -35,33 +42,50 @@ test today. Add the tests when you add or change a rule.
 - Every project has an assembly marker (for example `AssemblyReference.cs`)
   so architecture tests can load it.
 - Each module registers itself through one extension method (for example
-  `AddUsersModule()`) that `Host` calls.
+  `AddSurveysModule()`) that `Host` calls.
+
+Module calls (through Contracts only):
+
+- Responses → Surveys: `ISurveyCatalog.GetOpenRoundAsync(roundId)`
+- Responses → Identity: `IParticipationKeys.ForRound(roundId)`
+- Feedback → Identity: `IOwnerKeys.Current()`
+- Surveys → Identity: `IEmployeeDirectory.CountAsync()`
+- Every module → Identity: `ICurrentUser.IsInRole()`, `ICurrentUser.HrActor`
+- Every module → BuildingBlocks: `IAuditLog.Record(action, target)`
+- Close job → Responses, Surveys: `CloseRoundAsync`, `MarkClosedAsync`
 
 ## Data
 
-- One `DbContext` per module, mapping only that module's schema (`users`,
-  `surveys`, `responses`, `conversations`). Set the default schema.
+- One schema and one login per module: `surveys`, `responses`, `feedback`,
+  `audit`. One `DbContext` per data module, mapping only its own schema. Set
+  the default schema. Identity has none.
 - Several `DbContext`s share one database, so each must keep its
-  `__EFMigrationsHistory` table in its own module schema, or the migration
-  histories collide.
+  `__EFMigrationsHistory` table in its own schema, or the migration histories
+  collide.
 - One migration set per module. Never edit a migration that has been merged.
 - No cross-schema foreign keys, joins or navigation properties. An ID that
   points into another schema is a plain `uuid` column, validated in
   application code.
-- Connection strings use the module's own role (`users_app`, ...), never the
-  admin login (`crewvoice_admin`).
-- Which login runs migrations is not decided (module roles own their schemas,
-  so they could). Ask before wiring it.
-- Never use `EnableSensitiveDataLogging`. CI greps for it.
+- Connection strings use the module's own role, never the admin login
+  (`crewvoice_admin`).
+- **Open question: the audit write.** `IAuditLog.Record` must run in the
+  same transaction as the HR action, but each module's login is limited to
+  its own schema and no `DbContext` may map another schema. Options: grant
+  each module role INSERT-only on `audit.hr_action`, or have the module
+  write the audit row through its own connection. Decide before wiring it.
+- Which login runs migrations is not decided. Ask before wiring it.
+- Never use `EnableSensitiveDataLogging`.
 
 ## Code
 
-- Use the BuildingBlocks clock and ID helpers (date-only timestamps, UUIDv4).
-  Do not call `DateTime.UtcNow` directly for anonymous data.
-- Background jobs are hosted services that take a Postgres advisory lock so
-  each runs once. Job arguments never carry content.
-- A Contracts method never takes or returns both an identity and response or
-  message content (see `anonymity.md`).
+- Use the BuildingBlocks clock and ID helpers. Employee data uses dates only,
+  never timestamps. Do not call `DateTime.UtcNow` directly for it.
+- Background jobs: open rounds and close rounds (shuffle answers, delete
+  participation, release results if n ≥ 7). Whether they are hosted services
+  or Hangfire is not decided (see root `CLAUDE.md`). Job arguments never
+  carry content.
+- A Contracts method never takes or returns both an employee identity and
+  content (see `anonymity.md`).
 - Async all the way, pass `CancellationToken`.
 
 Proposed conventions (not decided in the architecture docs; change if the
