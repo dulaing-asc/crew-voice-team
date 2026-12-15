@@ -1,10 +1,13 @@
 #!/bin/bash
-# Creates one schema and one login role per module, each with rights on its
-# own schema only (see docs/local/ARCHITECTURE.md section 3).
+# Creates one schema and one login role per data module, each with rights on
+# its own schema only (see docs/architecture.md section 3).
+# Identity is stateless: it has no schema and no role.
+# The audit schema and role are created here, but no other role gets any right
+# on audit.* yet. How modules write audit rows is open decision OD-3.
 # Runs once, when the data volume is first created.
 set -euo pipefail
 
-for module in users surveys responses conversations; do
+for module in surveys responses feedback audit; do
   pw_var="$(echo "$module" | tr '[:lower:]' '[:upper:]')_DB_PASSWORD"
   pw="${!pw_var}"
 
