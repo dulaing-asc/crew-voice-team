@@ -30,3 +30,7 @@ override.tf.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Claude Code (personal)
+CLAUDE.local.md
+.claude/settings.local.json
