@@ -117,7 +117,7 @@ public sealed class PublishSurveyVersionCommandHandler(
 ```csharp
 public sealed class SubmitResponseCommandHandler(
     ISurveyCatalog surveyCatalog,                       // Surveys.Contracts
-    IParticipationKeyProvider participationKeys,        // Identity.Contracts
+    IParticipationKeys participationKeys,        // Identity.Contracts
     IEnvelopeCipher cipher,                             // BuildingBlocks crypto
     IResponseSubmissionStore store,                     // Responses.Domain → Infrastructure (atomic write)
     IIdGenerator ids) : ICommandHandler<SubmitResponseCommand>
@@ -132,7 +132,7 @@ public sealed class SubmitResponseCommandHandler(
         if (answers.IsFailure)
             return Result.Failure(answers.Error);
 
-        var partKey = await participationKeys.GetPartKeyAsync(command.RoundId, cancellationToken);
+        var partKey = await participationKeys.ForRoundAsync(command.RoundId, cancellationToken);
         var payload = await cipher.EncryptAsync(answers.Value.ToPaddedBytes(), EnvelopePurpose.SurveyAnswers,
             associatedData: command.RoundId, cancellationToken);
 
@@ -236,7 +236,7 @@ return value;                        // implicit TValue → Result<TValue>
 Error.Validation("Surveys.TitleRequired", "Title is required.")
 Error.NotFound("Surveys.SurveyNotFound", $"Survey '{id}' was not found.")
 Error.Conflict("Responses.AlreadyAnswered", "You have already answered this round.")
-Error.Forbidden("Conversations.NotAllowed", "...")   // rarely used, see below
+Error.Forbidden("Feedback.NotAllowed", "...")   // rarely used, see below
 Error.Failure("Responses.CloseFailed", "...")
 ```
 
@@ -478,7 +478,7 @@ The reference template's `LoggingBehavior` logged every request and response. No
 
 ### Example: "HR pins a feedback item"
 
-1. `Item.Pin()` behaviour method in `Conversations.Domain`
+1. `Item.Pin()` behaviour method in `Feedback.Domain`
 2. `PinItemCommand(Guid ItemId) : ICommand` + handler (loads item, pins, audits, saves)
 3. `IAuditLog.Record(AuditAction.ItemPinned, $"item:{itemId}")`
 4. Endpoint in the HR group (`crewvoice-dotnet-endpoints`), `Policies.Hr`

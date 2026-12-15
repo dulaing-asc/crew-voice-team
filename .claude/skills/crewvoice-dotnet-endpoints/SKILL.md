@@ -19,7 +19,7 @@ Load `references/endpoints-patterns.md` for:
 ## How to use
 
 1. Load `references/endpoints-patterns.md`.
-2. Pick the group: **Employee** (`Policies.Employee`) or **HR** (`Policies.Hr`). Route prefix for HR is pending D-8; examples use diagram A's resource routes.
+2. Pick the group: **Employee** (`Policies.Employee`) or **HR** (`Policies.Hr`). HR routes go under `/api/hr/*`, HR Admin under `/api/admin/*` (D-8).
 3. Command (POST/PUT/DELETE) or query (GET)?
 4. Add the request record and the endpoint lambda; map the `Result` with `ToProblem()`.
 5. New module? Add `app.Map<Module>Endpoints()` to the Host's `WebApplicationExtensions.cs`.
@@ -34,9 +34,9 @@ Canonical: **Surveys** (HR group, CRUD) and **Responses** (employee submit retur
 - `ProblemDetails` carry the error code and a fixed message: no request values, no exception text.
 - URLs carry no personal identifiers or keys.
 
-## Conflict note (C-3)
+## No anonymous group (C-3, resolved)
 
-`.claude/rules/anonymity.md` describes an anonymous `/api/conversations/*` group that rejects `Authorization` headers. These skills follow the diagrams: feedback is sent **signed in** and protected by `Policies.Employee`, with anonymity coming from the owner index. Don't build the anonymous group unless the team resolves C-3 that way.
+Every request carries an Entra token; feedback is sent **signed in** under `Policies.Employee`, with anonymity coming from the owner index. Don't build an anonymous endpoint group or an `Authorization`-rejecting guard.
 
 ---
 Adapted from the `dotnet-backend-modular-monolith-presentation-endpoints` skill in [ashankasr/modular-monolith-eventdriven](https://github.com/ashankasr/modular-monolith-eventdriven) (commit `07ae4c1`). See `.claude/skills/ATTRIBUTION.md`.

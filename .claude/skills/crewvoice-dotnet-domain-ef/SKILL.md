@@ -27,7 +27,7 @@ Load `references/domain-ef-patterns.md` for:
 6. Add the `DbSet<T>` (aggregate roots only).
 7. Create the migration from the module's Infrastructure project and **review the SQL** (`dotnet ef migrations script`).
 
-Reference modules: **Responses** (anonymous tables, atomic submit, close-round transaction), **Surveys** (HR configuration, relationships), **Conversations** (owner index with optimistic concurrency).
+Reference modules: **Responses** (anonymous tables, atomic submit, close-round transaction), **Surveys** (HR configuration, relationships), **Feedback** (owner index with optimistic concurrency).
 
 ## Non-negotiables
 

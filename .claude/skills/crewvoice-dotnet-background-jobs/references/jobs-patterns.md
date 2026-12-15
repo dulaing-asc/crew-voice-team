@@ -52,7 +52,7 @@ public static WebApplication UseCrewVoiceJobs(this WebApplication app)
 
     jobs.AddOrUpdate<OpenDueRoundsJob>("open-due-rounds", j => j.RunAsync(CancellationToken.None), "5 0 * * *", options);
     jobs.AddOrUpdate<CloseDueRoundsJob>("close-due-rounds", j => j.RunAsync(CancellationToken.None), "15 * * * *", options);
-    // jobs.AddOrUpdate<SendRemindersJob>(...)   // pending D-4
+    // jobs.AddOrUpdate<SendRemindersJob>(...)   // after the MVP (D-4)
     return app;
 }
 ```
@@ -214,9 +214,9 @@ Advisory lock keys: `hashtextextended('round:' || id, 0)`, transaction-scoped (`
 
 ---
 
-## 8. Reminder job (pending D-4)
+## 8. Reminder job (after the MVP, D-4)
 
-Diagram A: in the MVP. Diagram B: after the MVP. Build only when D-4 is decided.
+Diagram A: in the MVP. Diagram B and the rules: after the MVP, not built without a spec (D-4).
 
 ```csharp
 public sealed class SendRemindersJob(IRoundReminderService reminders, IParticipationLookup participation)

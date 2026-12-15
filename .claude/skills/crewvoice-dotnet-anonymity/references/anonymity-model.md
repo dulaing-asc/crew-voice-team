@@ -23,15 +23,15 @@ Entra token ──► Identity module (stateless)
                  ├─ ICurrentUser: roles, HR actor (HR only)
                  ├─ part_key  = HMAC(K_part,  "crewvoice:participation:v{n}" ‖ round_id ‖ oid)
                  ├─ owner_key = HMAC(K_owner, "crewvoice:owner:v{n}" ‖ oid)
-                 └─ Graph: employee count (+ list in memory for reminders, D-4)
+                 └─ Graph: employee count (+ list in memory for reminders after the MVP, D-4)
                         │ pseudonymous keys only
                         ▼
-      Responses (part_key)          Conversations (owner_key)          Surveys (nothing about people)
+      Responses (part_key)          Feedback (owner_key)          Surveys (nothing about people)
 ```
 
-- The employee `oid` exists only inside Identity's code, in memory, for the current request. **No table stores it**: not even a `users` table (C-4).
+- The employee `oid` exists only inside Identity's code, in memory, for the current request. **No table stores it**: not even a `users` table (rule 1 in `CLAUDE.md`).
 - Keys leave Identity only as `ParticipationKey` / `OwnerKey` objects to the module that stores them.
-- HR identities are different on purpose: HR actions are accountable (`ICurrentUser.GetHrActor()` → audit log only).
+- HR identities are different on purpose: HR actions are accountable (`ICurrentUser.HrActor` → audit log only).
 - Contracts rule: no method takes or returns both an employee identity and content; no method returns an employee `oid`.
 
 ---
@@ -41,7 +41,7 @@ Entra token ──► Identity module (stateless)
 ```
 1. ISurveyCatalog.GetOpenRoundAsync(roundId)                → Surveys
 2. validate answers; pad + envelope-encrypt payload          → no identity involved
-3. IParticipationKeyProvider.GetPartKeyAsync(roundId)       → Identity
+3. IParticipationKeys.ForRoundAsync(roundId)       → Identity
 4. Responses, ONE transaction:
      pg_advisory_xact_lock(round)
      re-check round open (close job flips Open → Closing first)
@@ -52,9 +52,9 @@ Entra token ──► Identity module (stateless)
 5. 204 No Content
 ```
 
-**Why one transaction:** if staging were written without participation, a person could answer twice; if participation were written without staging (crash, restart), the person would show as "answered" with their answer lost. The review rejected the in-memory buffer for exactly this reason (C-6).
+**Why one transaction:** if staging were written without participation, a person could answer twice; if participation were written without staging (crash, restart), the person would show as "answered" with their answer lost. The review rejected the in-memory buffer for exactly this reason; the rules now use `response_staging` too.
 
-**Why per round:** recurring surveys have several rounds; the key includes `round_id`, so the same person gets a different, unlinkable key in each round (C-8).
+**Why per round:** recurring surveys have several rounds; the key includes `round_id`, so the same person gets a different, unlinkable key in each round (`part_key` is per round in the rules too).
 
 **Why the staging row is still unlinkable to a person:**
 - `participation` holds an HMAC, not an identity; reversing it needs `K_part` and a candidate `oid`.
@@ -83,11 +83,11 @@ After close: nothing links any person to any answer, not even pseudonymously. HR
 
 ---
 
-## 5. Feedback ownership (Conversations)
+## 5. Feedback ownership (Feedback)
 
 ### Send
 ```
-owner_key = IOwnerKeyProvider.GetOwnerKeyAsync()
+owner_key = IOwnerKeys.CurrentAsync()
 item = Item.Send(id v4, type, today, Encrypt(text))           ← no author column
 index = owner_index WHERE owner_key = @owner_key  (xmin concurrency token)
 ids = index is null ? [] : Decrypt(index.encrypted_item_ids)
@@ -101,7 +101,7 @@ owner_key → owner_index → Decrypt(ids) → load items (+ replies) by id → 
 ```
 
 ### Access check
-`GET /api/conversations/{itemId}` for an employee: allowed only if `itemId ∈ Decrypt(caller's index)`. Otherwise `404`, the same as a non-existent id. Never accept an owner key, item list or "author" from the client.
+`GET /api/feedback/{itemId}` for an employee: allowed only if `itemId ∈ Decrypt(caller's index)`. Otherwise `404`, the same as a non-existent id. Never accept an owner key, item list or "author" from the client.
 
 ### Why an index and not an `owner_key` column on `item`
 A column would let anyone with database access group items by author (`GROUP BY owner_key`) even without knowing who the author is. The encrypted list only opens with the app's key, item by item, for the signed-in owner.
@@ -111,7 +111,7 @@ A column would let anyone with database access group items by author (`GROUP BY 
 - `hr_unread` is HR's own flag; "Mark as unread" changes only this.
 
 ### Key rotation for owner keys
-Owner keys change when `K_owner` rotates. `GetOwnerKeyCandidatesAsync()` returns current + previous versions; when an index is found under an old version, re-key it to the current version in the same transaction (lazy migration at the owner's next sign-in).
+Owner keys change when `K_owner` rotates. `CandidatesAsync()` returns current + previous versions; when an index is found under an old version, re-key it to the current version in the same transaction (lazy migration at the owner's next sign-in).
 
 ---
 

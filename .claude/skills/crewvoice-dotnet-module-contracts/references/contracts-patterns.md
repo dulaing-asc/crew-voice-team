@@ -50,9 +50,9 @@ public sealed record QuestionDto(Guid QuestionId, string QuestionKey, string Typ
 | Employee identity | `oid`, UPN, email, display name, Graph user id, anything that resolves to a person |
 | Content | Answers, feedback text, replies, encrypted payloads, per-person results |
 | Pseudonymous keys | `ParticipationKey`, `OwnerKey`: allowed to cross from Identity to the module that stores them, never to the client, never alongside identity |
-| HR actor | HR person's `oid` + name for the audit log: allowed (HR actions are accountable), only via `ICurrentUser.GetHrActor()` |
+| HR actor | HR person's `oid` + name for the audit log: allowed (HR actions are accountable), only via `ICurrentUser.HrActor` |
 
-Allowed: `IParticipationKeyProvider.GetPartKeyAsync(roundId)`: Identity reads the caller internally and returns a pseudonymous key; no identity leaves Identity.
+Allowed: `IParticipationKeys.ForRoundAsync(roundId)`: Identity reads the caller internally and returns a pseudonymous key; no identity leaves Identity.
 Forbidden: `IDirectory.GetOidAsync()`, `IResponses.GetAnswersFor(oid)`, `IIdentity.ComputeKey(oid, roundId)` (takes identity from outside Identity).
 
 Enforcement: a reflection test over every `*.Contracts` assembly (`crewvoice-dotnet-testing` §5), NetArchTest dependency rules, and the `privacy-review` label on every PR touching a `*.Contracts` project.
@@ -124,7 +124,7 @@ public sealed class OpenRoundCommandHandler(
 
 ---
 
-## 5. Catalogue (working names, D-9)
+## 5. Catalogue (names from PR #6, D-9)
 
 ### Identity.Contracts (stateless)
 
@@ -133,19 +133,19 @@ public interface ICurrentUser
 {
     bool IsAuthenticated { get; }
     bool IsInRole(string role);                    // claim check, no I/O
-    HrActor GetHrActor();                          // throws if the caller is not HR
+    HrActor HrActor { get; }                          // throws if the caller is not HR
 }
 public sealed record HrActor(Guid HrOid, string DisplayName);   // HR only: for the audit log
 
-public interface IParticipationKeyProvider
+public interface IParticipationKeys
 {
-    Task<ParticipationKey> GetPartKeyAsync(Guid roundId, CancellationToken ct = default);   // HMAC(K_part, round ‖ oid)
+    Task<ParticipationKey> ForRoundAsync(Guid roundId, CancellationToken ct = default);   // HMAC(K_part, round ‖ oid)
 }
 
-public interface IOwnerKeyProvider
+public interface IOwnerKeys
 {
-    Task<OwnerKey> GetOwnerKeyAsync(CancellationToken ct = default);                        // HMAC(K_owner, oid)
-    Task<IReadOnlyList<OwnerKey>> GetOwnerKeyCandidatesAsync(CancellationToken ct = default); // current + previous key versions (rotation)
+    Task<OwnerKey> CurrentAsync(CancellationToken ct = default);                        // HMAC(K_owner, oid)
+    Task<IReadOnlyList<OwnerKey>> CandidatesAsync(CancellationToken ct = default); // current + previous key versions (rotation)
 }
 
 public interface IEmployeeDirectory
@@ -153,7 +153,7 @@ public interface IEmployeeDirectory
     Task<int> CountAsync(CancellationToken ct = default);   // eligible employees (D-18)
 }
 
-// Pending D-4 (Teams): keeps every oid inside Identity
+// After the MVP (D-4, Teams): keeps every oid inside Identity
 public interface IRoundReminderService
 {
     Task<int> SendRemindersAsync(Guid roundId, Func<ParticipationKey, CancellationToken, Task<bool>> hasAnswered,
@@ -188,7 +188,7 @@ public interface IRoundCloser
 }
 public sealed record RoundCloseOutcome(Guid RoundId, bool ResultsReleased);   // no count below the threshold
 
-public interface IParticipationLookup     // reminder job only (D-4)
+public interface IParticipationLookup     // reminder job only, after the MVP (D-4)
 {
     Task<bool> HasAnsweredAsync(Guid roundId, ParticipationKey key, CancellationToken ct = default);
 }
@@ -196,7 +196,7 @@ public interface IParticipationLookup     // reminder job only (D-4)
 
 `HasAnsweredAsync` takes a pseudonymous key, not an identity, and returns a boolean, not content.
 
-### Conversations.Contracts
+### Feedback.Contracts
 
 None needed for the MVP. Don't create speculative ones.
 

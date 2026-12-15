@@ -118,6 +118,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder()
         .WithImage("postgres:17")
         .WithDatabase("crewvoice")
+        // variable names follow 01-modules.sh as it is today (users, conversations); update with D-5
         .WithEnvironment("USERS_DB_PASSWORD", TestPassword)
         .WithEnvironment("SURVEYS_DB_PASSWORD", TestPassword)
         .WithEnvironment("RESPONSES_DB_PASSWORD", TestPassword)
@@ -156,7 +157,7 @@ public sealed class CrewVoiceApiFactory(PostgresFixture db) : WebApplicationFact
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Surveys", db.ConnectionStringFor("surveys"));
         builder.UseSetting("ConnectionStrings:Responses", db.ConnectionStringFor("responses"));
-        builder.UseSetting("ConnectionStrings:Conversations", db.ConnectionStringFor("conversations"));
+        builder.UseSetting("ConnectionStrings:Feedback", db.ConnectionStringFor("feedback"));
         builder.UseSetting("Anonymity:MinimumGroupSize", "7");
         builder.UseSetting("Hangfire:Enabled", "false");        // jobs are invoked directly in tests (§8)
 
@@ -188,8 +189,8 @@ NetArchTest.Rules 1.3.2. Load assemblies through a marker type per project (`<Mo
 ```csharp
 public class ModuleBoundaryTests
 {
-    public static TheoryData<string> Modules => new() { "Identity", "Surveys", "Responses", "Conversations" };
-    // D-6: "Users" until the rename is decided. Keep this list in step with the solution.
+    public static TheoryData<string> Modules => new() { "Identity", "Surveys", "Responses", "Feedback" };
+    // Keep this list in step with src/Modules (ModuleList_ComparedWithSourceFolders_Matches checks it).
 
     [Theory, MemberData(nameof(Modules))]
     public void Module_DoesNotReferenceOtherModulesExceptContracts(string module)
@@ -281,7 +282,7 @@ public class ModuleBoundaryTests
 Also add these entity rules here:
 
 - Every type implementing `IAnonymousEntity` has no `DateTime`/`DateTimeOffset` property and does not implement `IAuditable`.
-- No type in `Surveys.*`, `Responses.*` or `Conversations.*` has a property named like `*Oid*`, `*Email*` or `*UserId*`. The exception is `Conversations` HR fields named `*HrOid*`.
+- No type in `Surveys.*`, `Responses.*` or `Feedback.*` has a property named like `*Oid*`, `*Email*` or `*UserId*`. The exception is `Feedback` HR fields named `*HrOid*`.
 
 ---
 
@@ -340,8 +341,8 @@ Integration tests, all tagged `[Trait("Category", "Privacy")]`. Each row is requ
 
 | Area | Test | Asserts |
 |---|---|---|
-| Schema | `Schema_NonUsersSchemas_HaveNoEmployeeIdentityColumns` | `information_schema.columns` in `surveys`, `responses`, `conversations` has no column matching `%oid%`, `%email%`, `%user%`, except `conversations.*hr_oid*` |
-| Schema | `Schema_AnonymousTables_HaveNoTimestampColumns` | `responses.participation`, `responses.response_staging`, `responses.round_result*`, `conversations.item`, `conversations.owner_index` have no `timestamp`/`timestamptz` columns; only `date` |
+| Schema | `Schema_NonUsersSchemas_HaveNoEmployeeIdentityColumns` | `information_schema.columns` in `surveys`, `responses`, `feedback` has no column matching `%oid%`, `%email%`, `%user%`, except `audit.hr_action.hr_oid` |
+| Schema | `Schema_AnonymousTables_HaveNoTimestampColumns` | `responses.participation`, `responses.response_staging`, `responses.round_result*`, `feedback.item`, `feedback.owner_index` have no `timestamp`/`timestamptz` columns; only `date` |
 | Schema | `Schema_NoCrossSchemaForeignKeys` | no FK in `information_schema.table_constraints` whose referenced table is in another schema |
 | Roles | `Role_EachModuleRole_IsDeniedOtherSchemas` | for every role × other schema, `SELECT` (and `INSERT`) fails with 42501 `insufficient_privilege` |
 | Submit | `Submit_StoresParticipationAndStagingAtomically` | after submit: exactly one participation row and N staging rows; force a failure after the participation insert (a failing interceptor) → neither exists |
@@ -363,7 +364,7 @@ Integration tests, all tagged `[Trait("Category", "Privacy")]`. Each row is requ
 | Bodies | `Responses_NeverEchoContentOrKeys` | scan every response body in the privacy suite: no answer/message text, no key bytes, no oid |
 | Bodies | `Api_SetsNoCookies` | no `Set-Cookie` header on any endpoint |
 | Logs | `Logs_NormalAndErrorPaths_HaveNoIdentifiersOrContent` | `InMemoryLogSink` and `ActivityCollector` contain no synthetic oid, email, answer text, message text or key bytes; also after a forced exception |
-| Audit | `Audit_HrAction_SavedInSameTransaction` | HR action + audit row commit together; a rollback leaves neither (D-3 decides where the row lives) |
+| Audit | `Audit_HrAction_SavedInSameTransaction` | HR action + audit row commit together; a rollback leaves neither (D-3b decides how the row is written) |
 | Code | `Code_NeverUsesEnableSensitiveDataLogging` | grep of `backend/src` finds no `EnableSensitiveDataLogging` (same check as CI) |
 
 Helpers:
@@ -384,7 +385,7 @@ public static class LeakAssert
 
 `Assert.DoesNotContain` prints the haystack on failure. For log captures, assert `Assert.False(haystack.Contains(s))` with a fixed message, so a failure doesn't print the leaked content to CI.
 
-The rules' anonymous-group test (`Authorization` header → 400) applies only if the access-code group is kept (C-3). Add it if the team keeps that group.
+There is no anonymous endpoint group (C-3), so no `Authorization`-header test. Instead test access control: 401 without a token, 403 for an Employee on `/api/hr/*` and `/api/admin/*`, 403 for HR on `/api/admin/*`.
 
 ---
 

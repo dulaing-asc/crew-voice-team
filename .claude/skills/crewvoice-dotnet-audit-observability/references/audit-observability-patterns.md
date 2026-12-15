@@ -37,7 +37,7 @@ public sealed class AuditBuffer
     }
 }
 
-// BuildingBlocks.Application.Audit: implemented by the Identity module (same object as ICurrentUser.GetHrActor)
+// BuildingBlocks.Application.Audit: implemented by the Identity module (same object as ICurrentUser.HrActor)
 public interface IHrActorAccessor
 {
     (Guid HrOid, string DisplayName) GetHrActor();       // throws if the caller is not HR
@@ -74,7 +74,7 @@ Read-only HR actions that should be audited (`ResultsViewed`, exports): the quer
 
 ---
 
-## 2. Audit table and storage (D-3)
+## 2. Audit table and storage (D-3b)
 
 ```
 hr_action
@@ -92,7 +92,7 @@ Options (decide before creating a migration):
 |---|---|---|
 | B: `audit` schema | One `hr_action` table in `audit`; each module role gets `INSERT` only (no `SELECT/UPDATE/DELETE`); mapped in `BaseDbContext` with `ExcludeFromMigrations()` in module contexts; owned by a small `AuditDbContext` for migrations | Needs a new schema and grants in `01-modules.sh` (infra change) |
 | Per module | `<schema>.hr_action` in each module, mapped by that module's context | No shared table; HR history split across schemas |
-| Rules' draft | `conversations.hr_audit_log` | Only covers Conversations |
+| Rules' draft | `feedback.hr_audit_log` | Only covers Feedback |
 | A: none | No audit in the MVP | Contradicts B and the rules |
 
 Append-only in every option: no update/delete endpoints, no `UPDATE`/`DELETE` grants for app roles.

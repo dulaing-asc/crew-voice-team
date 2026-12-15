@@ -9,7 +9,7 @@ Crew Voice is **one ASP.NET Core app on one Azure App Service**, backed by **one
 
 The product promise drives every rule: *HR sees totals and shuffled written answers only after a round closes with at least the minimum group size (7), and nobody (HR, DBAs, developers) can link a person to what they answered or wrote.*
 
-> **Read `references/open-decisions.md` first.** This skill set follows the architecture diagrams and the team brief. The merged `CLAUDE.md` and `.claude/rules/*.md` were written from the older `ARCHITECTURE.md` draft and conflict with it in several places (participation model, jobs, anonymous feedback, module names). Those conflicts are listed as C-1…C-9 and are not resolved by these skills. Where they apply, follow these skills and point out the conflict.
+> **Read `references/open-decisions.md` first.** This skill set follows the MVP architecture diagrams and the team rules as updated in PR #6 (Identity and Feedback modules, `audit` schema, three Entra roles, no anonymous endpoint group). What is still open (background jobs, how the audit row is written, .NET version, ...) is listed there. Don't resolve an open item silently.
 
 ## Modules
 
@@ -18,9 +18,9 @@ The product promise drives every rule: *HR sees totals and shuffled written answ
 | **Identity** (stateless) | Entra token → caller, app roles, one-way HMAC keys (participation key, ownership key), employee list/count via Microsoft Graph | **None**: no tables, no employee data | Anything stored |
 | **Surveys** | Surveys, versions, questions, options, rounds, schedule, short links, eligible employee count per round | `surveys` schema, `surveys_app` role | Employee identifiers, answers |
 | **Responses** | Participation (temporary), encrypted answer staging, shuffled answers, round results | `responses` schema, `responses_app` role | Employee identifiers, timestamps on anonymous rows |
-| **Conversations** (feedback) | Feedback items, one HR reply, topics, pins, owner index for "My voice" | `conversations` schema, `conversations_app` role | Author column, employee identifiers |
+| **Feedback** | Feedback items, one HR reply, topics, pins, owner index for "My voice" | `feedback` schema, `feedback_app` role | Author column, employee identifiers |
 
-The repo scaffold still has a `Users` module (and the dev database a `users` schema + `users_app` role) where the diagrams have a stateless Identity module: see D-6 / C-4.
+The modules in the repo are Identity, Surveys, Responses and Feedback (the `Users` scaffold was renamed to Identity on branch `refactor/identity-feedback-modules`). The dev database script `01-modules.sh` still creates `users` and `conversations` schemas and roles; it must change to `feedback` and `audit` (D-5). Identity needs no schema.
 
 ## Project structure (5 projects per module, matching `backend/CrewVoice.slnx`)
 
@@ -45,7 +45,7 @@ Every project has an `AssemblyReference.cs` marker. Each module registers throug
 | **Direct in-process calls** | A module calls another only through `<Other>.Contracts` interfaces, resolved from DI. `async`/`await` with `CancellationToken` for database, Key Vault and Graph calls. |
 | **Contracts rule** | No Contracts method takes or returns **both** an employee identity and content. No Contracts method ever returns a raw Entra `oid`. Enforced by NetArchTest, a reflection test and review. |
 | **Schema + role per module** | One database, one schema and one login role per persisted module, rights on its own schema only. No cross-schema FKs, joins or navigation properties. `crewvoice_admin` never appears in an app connection string. |
-| **Module-specific IUnitOfWork** | `ISurveysUnitOfWork`, `IResponsesUnitOfWork`, `IConversationsUnitOfWork`. Identity has none. |
+| **Module-specific IUnitOfWork** | `ISurveysUnitOfWork`, `IResponsesUnitOfWork`, `IFeedbackUnitOfWork`. Identity has none. |
 | **CQRS via MediatR** | Commands/queries return `Result<T>`; pipeline behaviours validate and log **without payloads**. |
 | **No inherited timestamps on anonymous data** | `Entity<TKey>` has no audit fields. Timestamps are opt-in (`IAuditable`) and forbidden on `IAnonymousEntity` types. Date-only values and UUIDv4 ids from the BuildingBlocks clock/ID helpers. |
 | **Atomic submit** | Participation row + encrypted staging row are written in one Responses transaction; `UNIQUE (round_id, part_key)` blocks duplicates per round. |
@@ -69,18 +69,18 @@ Host                    → each module's Api + Infrastructure, BuildingBlocks; 
 
 Forbidden: any reference to another module's Api, Application, Domain or Infrastructure; any `DbContext` mapping another module's schema; any reference to `MassTransit`, `RabbitMQ`, `Quartz` or an outbox.
 
-## How modules connect (working names, see D-9)
+## How modules connect (names from PR #6, async suffix per D-9)
 
 | # | Caller → callee | Contract | When |
 |---|---|---|---|
 | 1 | Responses → Surveys | `ISurveyCatalog.GetOpenRoundAsync(roundId)` | Submit: round open? load questions |
-| 2 | Responses → Identity | `IParticipationKeyProvider.GetPartKeyAsync(roundId)` | Submit; "have I answered?" |
-| 3 | Conversations → Identity | `IOwnerKeyProvider.GetOwnerKeyAsync()` | Send feedback; open My voice |
+| 2 | Responses → Identity | `IParticipationKeys.ForRoundAsync(roundId)` | Submit; "have I answered?" |
+| 3 | Feedback → Identity | `IOwnerKeys.CurrentAsync()` | Send feedback; open My voice |
 | 4 | Surveys → Identity | `IEmployeeDirectory.CountAsync()` | A round opens (store eligible count) |
-| 5 | Every module → Identity | `ICurrentUser.IsInRole(...)`, `ICurrentUser.GetHrActor()` | Role checks; HR actor for the audit log |
+| 5 | Every module → Identity | `ICurrentUser.IsInRole(...)`, `ICurrentUser.HrActor` | Role checks; HR actor for the audit log |
 | 6 | Every module → BuildingBlocks | `IAuditLog.Record(action, target)` | Every HR action, same transaction |
 | 7 | Close job → Surveys, Responses | `IRoundLifecycle.BeginClosingAsync`, `IRoundCloser.CloseRoundAsync`, `IRoundLifecycle.MarkClosedAsync` | Round close date reached |
-| 8 | Reminder job → Identity, Responses | `IRoundReminderService`, `IParticipationLookup.HasAnsweredAsync` | Before close (scope pending D-4) |
+| 8 | Reminder job → Identity, Responses | `IRoundReminderService`, `IParticipationLookup.HasAnsweredAsync` | After the MVP (D-4) |
 
 ## Module DI registration pattern
 
@@ -111,7 +111,7 @@ builder.Services.AddCrewVoiceCryptography(builder.Configuration);     // crewvoi
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddSurveysModule(builder.Configuration);
 builder.Services.AddResponsesModule(builder.Configuration);
-builder.Services.AddConversationsModule(builder.Configuration);
+builder.Services.AddFeedbackModule(builder.Configuration);
 builder.Services.AddCrewVoiceJobs(builder.Configuration);             // crewvoice-dotnet-background-jobs
 
 var app = builder.Build();
@@ -149,7 +149,7 @@ app.Run();
 
 | File | Purpose |
 |---|---|
-| `CLAUDE.md`, `backend/CLAUDE.md`, `.claude/rules/*.md` | Team rules (see conflicts C-1…C-9) |
+| `CLAUDE.md`, `backend/CLAUDE.md`, `.claude/rules/*.md` | Team rules (PR #6 aligned them with the diagrams; open items in `open-decisions.md`) |
 | `backend/CrewVoice.slnx` | Solution (`.slnx` format) |
 | `backend/src/Host/Program.cs` | Composition root |
 | `backend/src/Host/Extensions/WebApplicationExtensions.cs` | `MapEndpoints()`: the only place that knows every module's Api |

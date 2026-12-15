@@ -12,7 +12,7 @@ Packages: `Azure.Identity`, `Azure.Security.KeyVault.Keys`, `Azure.Security.KeyV
 | `crewvoice-hmac-owner` | Secret | `owner_key` | Identity | Rare; lazy re-key of the owner index (§7) |
 | `crewvoice-envelope-seal` | Secret | HMAC seal over every envelope blob | BuildingBlocks crypto | With a dual-verify window |
 | `crewvoice-responses-kek` | Key, RSA 3072 | Wraps DEKs for answers/results | Responses | Key Vault key versions; old versions kept for unwrap |
-| `crewvoice-conversations-kek` | Key, RSA 3072 | Wraps DEKs for items/replies/owner index | Conversations | Same |
+| `crewvoice-feedback-kek` | Key, RSA 3072 | Wraps DEKs for items/replies/owner index | Feedback | Same |
 
 Rules:
 - **One secret per purpose.** Participation, owner and seal secrets are never the same value, never derived from each other.
@@ -48,7 +48,7 @@ public static IServiceCollection AddCrewVoiceCryptography(this IServiceCollectio
     "Owner":         { "Name": "crewvoice-hmac-owner",         "CurrentVersion": 1 },
     "Seal":          { "Name": "crewvoice-envelope-seal",      "CurrentVersion": 1 }
   },
-  "Keks": { "Responses": "crewvoice-responses-kek", "Conversations": "crewvoice-conversations-kek" }
+  "Keks": { "Responses": "crewvoice-responses-kek", "Feedback": "crewvoice-feedback-kek" }
 }
 ```
 
@@ -65,9 +65,9 @@ Formula (per `anonymity.md`): `key = HMAC(K_purpose, purpose ‖ subject_id ‖ 
 ```csharp
 // Identity.Infrastructure/Keys/HmacParticipationKeyProvider.cs
 internal sealed class HmacParticipationKeyProvider(ICurrentUserIdentity identity, ISecretRing secrets)
-    : IParticipationKeyProvider
+    : IParticipationKeys
 {
-    public async Task<ParticipationKey> GetPartKeyAsync(Guid roundId, CancellationToken ct = default)
+    public async Task<ParticipationKey> ForRoundAsync(Guid roundId, CancellationToken ct = default)
     {
         var oid = identity.RequireEmployeeOid();                       // internal to Identity; never leaves it
         var (version, secret) = await secrets.GetCurrentAsync(SecretPurpose.Participation, ct);
@@ -200,7 +200,7 @@ foreach (var row in Shuffle(stagingRows, RandomNumberGenerator.GetInt32))
 |---|---|
 | KEK | Create a new Key Vault key version. New envelopes use it; old envelopes carry their KEK version and unwrap with it. Optional re-wrap job (not in the MVP, per the review). |
 | Participation secret | New version in Key Vault, bump `CurrentVersion`. Safe between rounds; during an open round keep both versions and check both in the duplicate test (rows store `key_version`). |
-| Owner secret | New version; `GetOwnerKeyCandidatesAsync()` returns current + previous; when an index is found under the previous version, re-key it in the same transaction as the next send/read. |
+| Owner secret | New version; `CandidatesAsync()` returns current + previous; when an index is found under the previous version, re-key it in the same transaction as the next send/read. |
 | Seal secret | Verify with current and previous during a window; new blobs use current. |
 
 Never delete an old key/secret version while any row still references it.

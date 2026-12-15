@@ -29,6 +29,6 @@ Load `references/testing-patterns.md` for:
 
 The `test-writer` agent (`.claude/agents/test-writer.md`) can draft tests; this skill provides the patterns it should follow.
 
-## Conflict note
+## Alignment with the rules
 
-`.claude/rules/testing.md` lists the privacy tests for the older design (no `oid` outside `users`, anonymous-group header rejection, "participation and response not in the same transaction"). This skill keeps every test that applies to both designs and replaces the conflicting ones with their diagram-design equivalents (C-1, C-3, C-4): no employee `oid` **anywhere**, atomic participation + staging, per-round duplicates, owner-index access.
+`.claude/rules/testing.md` (PR #6) lists the same privacy tests as this skill: role isolation, no employee ID stored, Contracts shape, unlinkable answers, results gate, feedback has no author, audit log, access control (401/403), logs and telemetry, no `EnableSensitiveDataLogging`. This skill adds how to write them. The rules' note that `01-modules.sh` still creates the old `users` and `conversations` schemas applies: integration tests need it updated first (D-5).

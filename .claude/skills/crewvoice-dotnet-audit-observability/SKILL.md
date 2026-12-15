@@ -13,7 +13,7 @@ Two different things, with opposite rules:
 Load `references/audit-observability-patterns.md` for:
 
 1. **`IAuditLog`**: API, actions, targets, same-transaction write via `BaseDbContext`
-2. **Audit table and storage options** (D-3)
+2. **Audit table and storage options** (D-3b)
 3. **What to audit**
 4. **Application Insights / OpenTelemetry setup**: levels, sampling, scrubbing processors
 5. **Privacy-safe logging**: `LoggerMessage`, allowed fields, exceptions
@@ -28,6 +28,6 @@ Load `references/audit-observability-patterns.md` for:
 3. Never log an object, a request, an exception message from the database, or anything employee-related.
 4. `privacy-review` label for any logging/telemetry change.
 
-## Open decision (D-3)
+## Open decision (D-3b)
 
-Diagram A has no audit log; diagram B has `audit.hr_action` in its own schema; the merged rules mention an HR audit log in `conversations`. `IAuditLog` is written so the table location is configuration. Ask before creating the table or a migration for it.
+The rules and diagram B put the HR audit log in the `audit` schema (`audit.hr_action`, append-only, HR staff only, same transaction as the action). What is open is **how a module writes into another schema in that transaction** (INSERT-only grant per module role, or a separate connection). `IAuditLog` hides the choice. Ask before creating the table or a migration for it.

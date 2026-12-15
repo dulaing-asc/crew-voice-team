@@ -30,7 +30,7 @@ Load `references/contracts-patterns.md` for:
 
 ## Conflict note
 
-Contract names follow the diagrams (D-9). The merged rules use the older draft's names (`IParticipation.TryRecordAsync`, `IHrDirectory`, `ISurveyCatalog.GetOpenSurveyAsync`): conflicts C-1, C-5. Don't implement both sets.
+Contract names follow PR #6 (`ISurveyCatalog.GetOpenRoundAsync`, `IParticipationKeys`, `IOwnerKeys`, `IEmployeeDirectory.CountAsync`, `ICurrentUser.HrActor`, `IAuditLog.Record`). The key calls carry an `Async` suffix here (D-9). The old draft names (`IParticipation.TryRecordAsync`, `IHrDirectory`) are gone; don't implement them.
 
 ---
 Adapted from the `dotnet-backend-modular-monolith-eventdriven-integration-events-consumers` skill in [ashankasr/modular-monolith-eventdriven](https://github.com/ashankasr/modular-monolith-eventdriven) (commit `07ae4c1`). The broker-based consumer, saga and outbox material was removed. See `.claude/skills/ATTRIBUTION.md`.

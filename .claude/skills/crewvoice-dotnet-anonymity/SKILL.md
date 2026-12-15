@@ -39,4 +39,4 @@ Load `references/anonymity-model.md` for:
 
 ## Conflict note
 
-The merged `.claude/rules/anonymity.md` follows the older draft (participation in `users.survey_respondents`, never in the same transaction as the response; anonymous access-code conversations). This skill follows the diagrams and the team brief (conflicts **C-1, C-3, C-4, C-6, C-8** in `crewvoice-dotnet-architecture/references/open-decisions.md`). Rules that agree in both are applied as written: date-only timestamps, UUIDv4, scrubbed telemetry, configured threshold, synthetic test data, no `EnableSensitiveDataLogging`.
+`.claude/rules/anonymity.md` (as updated in PR #6) and this skill agree: no employee ID stored anywhere, `part_key` per round stored with the encrypted answer in one transaction and deleted at close, answers staged without key or timestamp, results only after close and only if n ≥ 7, feedback with no author. Differences left: the threshold is read from `Anonymity:MinimumGroupSize` (default 7) rather than a named constant (R-4), and the rules list the participation key / owner key contract names without the `Async` suffix (D-9).

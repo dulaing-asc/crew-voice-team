@@ -21,10 +21,10 @@ Load `references/auth-patterns.md` for:
 ## How to use
 
 1. Load `references/auth-patterns.md`.
-2. Role values and the existence of an HR Admin role are **open (D-2)**. Use `Roles.Employee` / `Roles.Hr` constants only; don't hard-code strings elsewhere and don't add an Admin policy until D-2 is decided.
+2. Roles are **Employee**, **HR** and **HR Admin** (D-2). Their Entra app-role **values** are not decided: use the `Roles.Employee` / `Roles.Hr` / `Roles.HrAdmin` constants only and don't hard-code strings elsewhere.
 3. Put role checks on route groups (`RequireAuthorization(Policies.Hr)`) and resource checks in handlers.
 4. Never read the `oid` outside the Identity module.
 
-## Conflict note (C-3)
+## No anonymous group (C-3, resolved)
 
-The merged rules describe an anonymous `/api/conversations/*` group that rejects tokens. These skills follow the diagrams (feedback requires sign-in; anonymity comes from the owner index). Don't implement the anonymity guard or access codes unless the team resolves C-3 that way.
+Every request carries an Entra token. There is no anonymous endpoint group, no `Authorization`-rejecting guard and no access codes. Feedback anonymity comes from the owner index.

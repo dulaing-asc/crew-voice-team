@@ -11,9 +11,9 @@ Created through Terraform (`azuread` provider) as a separate infra change; liste
 | Object | Settings |
 |---|---|
 | API app registration ("Crew Voice API") | Single tenant; Application ID URI `api://<api-client-id>`; delegated scope `access_as_user`; access token version 2; **app roles** below; "Assignment required" on the enterprise app |
-| App roles | `Employee` and HR role(s). Values pending **D-2** (A: `HR User`; B: `HR` + `HR Admin`; draft doc: `CrewVoice.HR`, `CrewVoice.HRAdmin`). IT assigns them; the app never does. |
+| App roles | `Employee`, `HR`, `HR Admin` (D-2). Values pending (A: `HR User`; draft doc: `CrewVoice.HR`, `CrewVoice.HRAdmin`). IT assigns them; the app never does. |
 | Employee portal SPA registration | Redirect URI(s) for the employee host; requests `api://<api-client-id>/access_as_user` |
-| HR portal SPA registration | Same scope; HR route/host (D-8) |
+| HR portal SPA registration | Same scope; HR routes `/api/hr/*`, HR Admin `/api/admin/*` (D-8) |
 | App Service Managed Identity | Graph **application** permission for reading users/app role assignments (D-18), admin-consented by Ascentic IT |
 
 Ask IT early: Graph permissions and role assignment need a tenant admin (from the architecture review).
@@ -40,7 +40,8 @@ public static IServiceCollection AddCrewVoiceAuthentication(this IServiceCollect
     services.AddAuthorizationBuilder()
         .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())   // deny by default
         .AddPolicy(Policies.Employee, p => p.RequireRole(Roles.Employee, Roles.Hr))
-        .AddPolicy(Policies.Hr, p => p.RequireRole(Roles.Hr));
+        .AddPolicy(Policies.Hr, p => p.RequireRole(Roles.Hr))
+        .AddPolicy(Policies.HrAdmin, p => p.RequireRole(Roles.HrAdmin));
     return services;
 }
 ```
@@ -56,32 +57,35 @@ public static IServiceCollection AddCrewVoiceAuthentication(this IServiceCollect
 
 - Single tenant: validate issuer for Ascentic's tenant only; reject tokens with another `tid`.
 - Bearer tokens only; **no cookies** (the API sets none). No auth state in the browser beyond MSAL's.
-- Whether an HR user also needs the `Employee` role to answer surveys is part of D-2; the policy above lets HR call employee endpoints.
+- Whether an HR user also needs the `Employee` role to answer surveys is not decided (D-2); the policy above lets HR call employee endpoints. HR Admin is a separate role: it does not pass the `Hr` policy unless the team decides otherwise (D-2).
 
 ```csharp
 // BuildingBlocks.Api/Authorization/Roles.cs: the ONLY place role values appear
 public static class Roles
 {
     public const string Employee = "Employee";
-    public const string Hr = "HR.TBD";   // D-2: replace with the decided app role value
+    public const string Hr = "HR.TBD";   // D-2: replace with the app role value once IT creates it
+    public const string HrAdmin = "HRADMIN.TBD";   // D-2: same
 }
 
 public static class Policies
 {
     public const string Employee = "crewvoice.employee";
     public const string Hr = "crewvoice.hr";
+    public const string HrAdmin = "crewvoice.hradmin";
 }
 ```
 
-The `"HR.TBD"` placeholder makes HR endpoints unusable until D-2 is decided, which is intentional.
+The `"HR.TBD"` and `"HRADMIN.TBD"` placeholders make HR endpoints unusable until the role value is decided (D-2), which is intentional.
 
 ---
 
 ## 3. Policies on endpoints
 
 ```csharp
-var hr = app.MapGroup("/api/surveys").RequireAuthorization(Policies.Hr);
-var employee = app.MapGroup("/api/conversations").RequireAuthorization(Policies.Employee);
+var hr = app.MapGroup("/api/hr/surveys").RequireAuthorization(Policies.Hr);
+var admin = app.MapGroup("/api/admin").RequireAuthorization(Policies.HrAdmin);   // audit log, read-only
+var employee = app.MapGroup("/api/feedback").RequireAuthorization(Policies.Employee);
 app.MapGet("/api/health", ...).AllowAnonymous();
 ```
 
@@ -98,7 +102,7 @@ public interface ICurrentUser
 {
     bool IsAuthenticated { get; }
     bool IsInRole(string role);
-    HrActor GetHrActor();   // HR only; throws InvalidOperationException otherwise
+    HrActor HrActor { get; }   // HR only; throws InvalidOperationException otherwise
 }
 public sealed record HrActor(Guid HrOid, string DisplayName);
 ```
@@ -113,12 +117,12 @@ internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentU
     public bool IsAuthenticated => User.Identity?.IsAuthenticated == true;
     public bool IsInRole(string role) => User.IsInRole(role);
 
-    public HrActor GetHrActor() => IsInRole(Roles.Hr)
+    public HrActor HrActor => IsInRole(Roles.Hr)
         ? new HrActor(ReadOid(), User.FindFirstValue("name") ?? "HR")
         : throw new InvalidOperationException("Caller is not HR.");
 
     // BuildingBlocks.Application.Audit.IHrActorAccessor: lets AuditLog get the HR actor without referencing Identity.
-    (Guid HrOid, string DisplayName) IHrActorAccessor.GetHrActor() { var a = GetHrActor(); return (a.HrOid, a.DisplayName); }
+    (Guid HrOid, string DisplayName) IHrActorAccessor.GetHrActor() { var a = HrActor; return (a.HrOid, a.DisplayName); }
 
     // Identity-internal only (ICurrentUserIdentity is internal): used by the HMAC key providers.
     public Guid RequireEmployeeOid() => IsAuthenticated ? ReadOid() : throw new InvalidOperationException("Not signed in.");
@@ -186,7 +190,7 @@ internal sealed class GraphEmployeeDirectory(GraphServiceClient graph, IOptions<
 
 - If eligibility is decided differently (all member users, a group), only this class changes; with group assignments, expand group members.
 - The count is taken when a round opens and stored as `round.eligible_employee_count`; Graph is not called per request.
-- The employee **list** is used only by the reminder service (D-4), in memory, inside Identity; never returned to another module.
+- The employee **list** is used only by the reminder service (after the MVP, D-4), in memory, inside Identity; never returned to another module.
 - Handle `ServiceException` 429/5xx with retries (Graph SDK has retry middleware); never log user ids from Graph responses.
 
 ---
@@ -222,6 +226,6 @@ public sealed class TestAuthHandler(IOptionsMonitor<AuthenticationSchemeOptions>
 - Don't log tokens, claims, `User.Identity.Name` or Graph user objects.
 - Don't put user ids in URLs, query strings or telemetry (`enduser.id` is scrubbed, but don't set it).
 - Don't assign app roles from the app; IT does it in Entra.
-- Don't add an HR Admin role/policy or `/api/admin` routes before D-2.
+- Don't let HR call `/api/admin/*`: HR Admin is a separate role.
 - Don't accept ID tokens or tokens for other audiences; don't disable issuer/audience validation in non-test code.
 - Don't set cookies or enable ARR affinity.

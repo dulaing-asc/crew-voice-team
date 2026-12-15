@@ -33,8 +33,8 @@ public static class SurveysEndpoints
 {
     public static IEndpointRouteBuilder MapSurveysEndpoints(this IEndpointRouteBuilder app)
     {
-        // HR group. Prefix per D-8 (diagram A: resource routes; diagram B: /api/hr/*)
-        var hr = app.MapGroup("/api/surveys")
+        // HR group under /api/hr/* (D-8)
+        var hr = app.MapGroup("/api/hr/surveys")
             .WithTags(Tags.Surveys)
             .RequireAuthorization(Policies.Hr);
 
@@ -52,7 +52,7 @@ public static class SurveysEndpoints
             var result = await sender.Send(
                 new CreateSurveyCommand(request.Title, request.Description, request.Kind, request.RatingScale), ct);
             return result.IsSuccess
-                ? TypedResults.Created($"/api/surveys/{result.Value}", new IdResponse(result.Value))
+                ? TypedResults.Created($"/api/hr/surveys/{result.Value}", new IdResponse(result.Value))
                 : result.ToProblem();
         })
         .WithSummary("Create a survey");
@@ -71,14 +71,14 @@ public sealed record IdResponse(Guid Id);
 
 | Group | Policy | Who | Examples (diagram A) |
 |---|---|---|---|
-| Employee | `Policies.Employee` | Any signed-in employee | `GET /api/me`, `GET /api/surveys/open`, `POST /api/surveys/{surveyId}/rounds/{roundId}/responses`, `GET /api/surveys/{surveyId}/rounds/{roundId}/participation`, `POST /api/conversations`, `GET /api/conversations/mine` |
-| HR | `Policies.Hr` | HR app role (value per D-2) | `POST /api/surveys`, `GET /api/surveys/{id}/results`, `GET /api/conversations/inbox`, `POST /api/conversations/{itemId}/reply` |
+| Employee | `Policies.Employee` | Any signed-in employee | `GET /api/me`, `GET /api/surveys/open`, `POST /api/surveys/{surveyId}/rounds/{roundId}/responses`, `GET /api/surveys/{surveyId}/rounds/{roundId}/participation`, `POST /api/feedback`, `GET /api/feedback/mine` |
+| HR | `Policies.Hr` | HR app role (value pending, D-2) | `POST /api/hr/surveys`, `GET /api/hr/surveys/{id}/results`, `GET /api/hr/feedback/inbox`, `POST /api/hr/feedback/{itemId}/reply` |
 | Health | `AllowAnonymous()` | Platform probes | `GET /api/health` (returns no data) |
 
 - `Policies` live in `BuildingBlocks.Api.Authorization`; policy and role setup is in `crewvoice-dotnet-authentication`.
 - The Host sets a **fallback policy** that requires an authenticated user, so a forgotten `RequireAuthorization` still denies anonymous callers. Tests assert every endpoint has an explicit policy.
-- Two modules may share a URL prefix (`/api/surveys` for Surveys and Responses). Each module still maps only its own endpoints.
-- No HR Admin group until D-2 is decided.
+- Two modules may share a URL prefix (`/api/surveys` for the Surveys and Responses employee routes). Each module still maps only its own endpoints.
+- HR Admin (`/api/admin/*`, audit log read-only) uses `Policies.HrAdmin`; HR cannot call it.
 
 ### Resource checks (beyond roles)
 
@@ -173,7 +173,7 @@ public static class ResponsesEndpoints
         })
         .WithSummary("Have I answered this round?");
 
-        var hr = app.MapGroup("/api/surveys/{surveyId:guid}/results")
+        var hr = app.MapGroup("/api/hr/surveys/{surveyId:guid}/results")
             .WithTags(Tags.Responses)
             .RequireAuthorization(Policies.Hr);
 
@@ -243,13 +243,13 @@ internal static class WebApplicationExtensions
         app.MapIdentityEndpoints();
         app.MapSurveysEndpoints();
         app.MapResponsesEndpoints();
-        app.MapConversationsEndpoints();
+        app.MapFeedbackEndpoints();
         return app;
     }
 }
 ```
 
-`Host.csproj` must reference the module's `Api` project (it already references `Surveys.Api`, `Responses.Api`, `Users.Api`).
+`Host.csproj` must reference the module's `Api` project (it already references `Surveys.Api`, `Responses.Api`, `Identity.Api`, `Feedback.Api`).
 
 ---
 

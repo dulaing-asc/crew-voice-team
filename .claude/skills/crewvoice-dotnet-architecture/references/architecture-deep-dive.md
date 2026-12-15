@@ -18,7 +18,7 @@ These match the existing `.csproj` references in `backend/src/Modules/*` and `.c
 **Cross-module rules:**
 - Application or Infrastructure of module A **may** reference module B's `Contracts` project.
 - Module A must **never** reference module B's `Api`, `Application`, `Domain` or `Infrastructure`.
-- No `DbContext` maps a table in another module's schema. The HR audit table written through `IAuditLog` is the one open question (D-3).
+- No `DbContext` maps a table in another module's schema. The HR audit table (`audit` schema) written through `IAuditLog` is the one open question (D-3b).
 - `Contracts` types are interfaces and immutable DTO records only: no EF entities, no domain types, no `HttpContext`.
 
 ---
@@ -59,7 +59,7 @@ BuildingBlocks.Api
 
 ## 3. Data model (from the architecture diagrams)
 
-Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` creates: `surveys`, `responses`, `conversations` (diagram A's `svc_*` names are superseded, D-5). Use the constants in `DbSchemas`, never string literals.
+Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` creates: `surveys`, `responses`, `feedback` (diagram A's `svc_*` names are superseded, D-5). Use the constants in `DbSchemas`, never string literals.
 
 ### Surveys schema
 | Table | Key columns |
@@ -78,7 +78,7 @@ Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` cr
 | `response` | `response_id` (random UUIDv4), `round_id`, `encrypted_payload` | Shuffled at close; no key, no time |
 | `round_result` | `round_id` (PK), `response_count`, `aggregate_results` (jsonb) | Shown only if `response_count ≥ MinimumGroupSize` (configured, 7) |
 
-### Conversations schema (feedback; all anonymous)
+### Feedback schema (feedback; all anonymous)
 | Table | Key columns | Notes |
 |---|---|---|
 | `item` | `item_id` (random UUIDv4), `type` (Question/Idea/Comment), `sent_on` (date — see D-14), `encrypted_text`, `hr_opened_on` (date), `hr_unread`, `pinned`, `topic_id` | No author column |
@@ -87,18 +87,18 @@ Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` cr
 | `topic` | `topic_id` (PK), `name` | |
 
 ### Identity
-No tables. Employee list and count come from Microsoft Graph at request/job time and are never stored. The `users` schema and `users_app` role that the dev init script creates stay unused under this design (C-4).
+No tables. Employee list and count come from Microsoft Graph at request/job time and are never stored. The `users` schema and `users_app` role that the dev init script still creates are leftovers from the old design and should be removed (D-5).
 
 ### HR audit log
-`hr_action`: `hr_oid`, `hr_name`, `action`, `target`, `performed_at`. Append-only, written in the same transaction as the HR action, never employee data. Schema location is open decision D-3.
+`hr_action`: `hr_oid`, `hr_name`, `action`, `target`, `performed_at`. Append-only, written in the same transaction as the HR action, never employee data. Lives in the `audit` schema; how the module writes it in the same transaction is open (D-3b).
 
 ---
 
 ## 4. Database roles and grants
 
-One login role per module, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev: `surveys_app`, `responses_app`, `conversations_app` (and `users_app`, unused by a stateless Identity, C-4). Each role **owns** its schema (`CREATE SCHEMA … AUTHORIZATION <module>_app`) and has `search_path` set to it. `crewvoice_admin` is for setup only and never appears in an app connection string.
+One login role per module, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev: `surveys_app`, `responses_app`, `feedback_app` (plus `audit`; the script still creates `users` and `conversations` and needs updating, D-5). Each role **owns** its schema (`CREATE SCHEMA … AUTHORIZATION <module>_app`) and has `search_path` set to it. `crewvoice_admin` is for setup only and never appears in an app connection string.
 
-- Each module's `DbContext` uses its own connection string (`ConnectionStrings:Surveys`, `:Responses`, `:Conversations`) with its own role.
+- Each module's `DbContext` uses its own connection string (`ConnectionStrings:Surveys`, `:Responses`, `:Feedback`) with its own role.
 - Because module roles own their schemas they *can* run DDL. Which login runs migrations in Azure is **not decided** (D-13): ask before wiring it.
 - Tightening grants per table (e.g. no `UPDATE` on `responses.response`) needs a non-owner runtime role; raise it with D-13.
 - How module roles authenticate in Azure (password in Key Vault vs one user-assigned managed identity per module) is open decision D-11.
@@ -115,7 +115,7 @@ POST /api/surveys/{surveyId}/rounds/{roundId}/responses   (Entra JWT, Employee r
   └─ Responses.Api → SubmitResponseCommand (MediatR)
       1. ISurveyCatalog.GetOpenRoundAsync(roundId)            → Surveys: round open? questions
       2. Validate answers against questions
-      3. IParticipationKeyProvider.GetPartKeyAsync(roundId)   → Identity: HMAC(K_part, roundId ‖ oid)
+      3. IParticipationKeys.ForRoundAsync(roundId)   → Identity: HMAC(K_part, roundId ‖ oid)
       4. IEnvelopeCipher.EncryptAsync(padded answers)         → BuildingBlocks crypto
       5. BEGIN; pg_advisory_xact_lock(round); re-check round open;
          EXISTS participation? → 409 Conflict
@@ -144,13 +144,13 @@ CloseRoundJob(roundId) (Host)
 ### 5.3 Employee sends feedback / opens My voice
 
 ```
-POST /api/conversations (Employee)
-  1. IOwnerKeyProvider.GetOwnerKeyAsync()       → HMAC(K_owner, oid)
+POST /api/feedback (Employee)
+  1. IOwnerKeys.CurrentAsync()       → HMAC(K_owner, oid)
   2. Encrypt text; INSERT item (no author)
   3. Load owner_index by owner_key (concurrency token) → decrypt ids → add → re-encrypt → upsert
   4. SaveChanges (one transaction)
 
-GET /api/conversations/mine (Employee)
+GET /api/feedback/mine (Employee)
   owner_key → owner_index → decrypt ids → load items + replies → decrypt → return
   An item id not in the caller's index → 404 (never 403, never a hint it exists)
 ```
@@ -158,12 +158,12 @@ GET /api/conversations/mine (Employee)
 ### 5.4 HR reads results
 
 ```
-GET /api/surveys/{surveyId}/results?roundId=... (HR)
+GET /api/hr/surveys/{surveyId}/results?roundId=... (HR)
   round_result where response_count >= MinimumGroupSize → totals + shuffled written answers
   otherwise → 200 with "not enough answers" state, no partial numbers
 ```
 
-Route shapes follow diagram A; the HR prefix question (`/api/hr/*`) is open decision D-8.
+HR routes are under `/api/hr/*`, HR Admin routes under `/api/admin/*` (D-8, resolved). Employee route names are working names.
 
 ---
 
@@ -199,7 +199,7 @@ Package versions are pinned per `.csproj` until `Directory.Packages.props` is ad
 | PostgreSQL Flexible Server | One database; schemas + roles per module; `log_error_verbosity = TERSE` so unique-violation details (which contain key values) never reach server logs |
 | Key Vault (RBAC) | App identity: *Key Vault Crypto User* on KEKs (wrap/unwrap), *Key Vault Secrets User* on HMAC secrets; no human has unwrap/get in prod |
 | Application Insights | Default IP masking kept; workspace-based |
-| Entra ID (azuread provider) | API app registration with app roles (values pending D-2), SPA registrations for the two portals |
+| Entra ID (azuread provider) | API app registration with app roles (roles Employee, HR, HR Admin; values not decided, D-2), SPA registrations for the two portals |
 
 The skills never edit `infrastructure/`; they describe what infrastructure changes a feature needs so they can be raised separately.
 
@@ -208,7 +208,7 @@ The skills never edit `infrastructure/`; they describe what infrastructure chang
 ## 8. Why a modular monolith here
 
 - Small team: one deploy, one bill, one thing to monitor.
-- Clear module lines keep the "who" (Identity) away from the "what" (Responses, Conversations); a module can be extracted later because its Contracts are already its API.
+- Clear module lines keep the "who" (Identity) away from the "what" (Responses, Feedback); a module can be extracted later because its Contracts are already its API.
 - Direct calls instead of a broker: every cross-module step in Crew Voice is synchronous and within one request or one job, so a broker adds failure modes without benefit.
 
 **Revisit when** a module needs independent scaling or deployment, or the team grows past the point where one deployable slows it down.

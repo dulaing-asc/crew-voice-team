@@ -140,7 +140,7 @@ public sealed class ResponseStaging : Entity<Guid>, IAnonymousEntity
 
 `Response` (final, shuffled) has the same shape as `ResponseStaging`. `RoundResult` holds `RoundId` (PK), `ResponseCount`, `AggregateResults` (encrypted or plain JSON totals: totals are not sensitive per person, but they are only read when `ResponseCount ≥ MinimumGroupSize`).
 
-### Anonymous entities (Conversations)
+### Anonymous entities (Feedback)
 
 ```csharp
 public sealed class Item : Entity<Guid>, IAnonymousEntity
@@ -293,7 +293,7 @@ public abstract class BaseDbContext(DbContextOptions options, AuditBuffer auditB
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ApplyHrActionMapping();   // HR audit entity; table location pending D-3; excluded from module migrations
+        modelBuilder.ApplyHrActionMapping();   // HR audit entity; audit schema, write mechanism pending D-3b; excluded from module migrations
     }
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -491,7 +491,7 @@ dotnet ef migrations remove --project ... --startup-project ... --context <Modul
 - Local schemas and `<module>_app` roles come from `infrastructure/docker/postgres/init/01-modules.sh`; each role owns its schema and has `search_path` set to it.
 - App connection strings use the module role. `crewvoice_admin` is for setup only.
 - A module role has no rights on other schemas; integration tests assert this (`crewvoice-dotnet-testing`).
-- The HR audit table's schema and grants depend on D-3.
+- The HR audit table's schema and grants depend on D-3b (INSERT-only grant or a separate connection).
 
 ---
 

@@ -62,7 +62,7 @@ There is no "publish an event" option: no broker, consumers, outbox or saga.
 
 ```
 Verb:     GET / POST / PUT / DELETE
-Route:    /api/<resource>[/{id}]       (HR prefix pending D-8)
+Route:    /api/<resource>[/{id}]       (HR: /api/hr/*, HR Admin: /api/admin/*)
 Policy:   Policies.Employee | Policies.Hr
 Request:  { ... } | path params | query string
 Response: 200 { ... } | 201 { id } | 204
@@ -87,7 +87,7 @@ Required fields, lengths, ranges, business rules → FluentValidation (shape) or
 | **Contract method (callee)** | Another module must call this one | Interface + DTO in `<Callee>.Contracts`, implementation, DI |
 | **Contract call (caller)** | This module needs another | `ProjectReference` to `<Callee>.Contracts`, injected interface |
 | **Encryption** | Stores employee text/answers | `IEnvelopeCipher` (`crewvoice-dotnet-cryptography`) |
-| **HMAC key** | Needs "same person" without identity | Identity's `IParticipationKeyProvider` / `IOwnerKeyProvider` |
+| **HMAC key** | Needs "same person" without identity | Identity's `IParticipationKeys` / `IOwnerKeys` |
 | **Audit** | HR action | `IAuditLog.Record` |
 | **Hangfire job** | Scheduled or deferred work | Job class, registration, idempotency |
 | **Endpoint** | Callable over HTTP | `MapXxx` in `<Module>Endpoints.cs` |
@@ -144,7 +144,7 @@ public Result AddReply(Guid replyId, byte[] encryptedText, DateOnly today)
 ```csharp
 public sealed class ReplyToItemCommandHandler(
     IItemRepository items, IEnvelopeCipher cipher, IIdGenerator ids, IClock clock,
-    IAuditLog auditLog, IConversationsUnitOfWork unitOfWork) : ICommandHandler<ReplyToItemCommand>
+    IAuditLog auditLog, IFeedbackUnitOfWork unitOfWork) : ICommandHandler<ReplyToItemCommand>
 {
     public async Task<Result> Handle(ReplyToItemCommand command, CancellationToken ct)
     {
@@ -170,9 +170,9 @@ public sealed class ReplyToItemCommandHandler(
 ### 4.4 Infrastructure: persistence
 ```bash
 dotnet ef migrations add AddReply \
-  --project backend/src/Modules/Conversations/Conversations.Infrastructure \
-  --startup-project backend/src/Modules/Conversations/Conversations.Infrastructure \
-  --context ConversationsDbContext --output-dir Persistence/Migrations
+  --project backend/src/Modules/Feedback/Feedback.Infrastructure \
+  --startup-project backend/src/Modules/Feedback/Feedback.Infrastructure \
+  --context FeedbackDbContext --output-dir Persistence/Migrations
 ```
 > `crewvoice-dotnet-domain-ef`
 
@@ -220,7 +220,7 @@ hr.MapPost("/{itemId:guid}/reply", async Task<Results<NoContent, ProblemHttpResu
 - [ ] Anonymous rows: UUIDv4 ids, `DateOnly` dates, no ordering by insertion
 - [ ] Results/exports respect the configured minimum group size
 - [ ] Employee-owned resources return 404 to other employees
-- [ ] `privacy-review` label if Contracts, crypto, logging, job arguments, Responses or Conversations changed
+- [ ] `privacy-review` label if Contracts, crypto, logging, job arguments, Responses or Feedback changed
 
 ### Api
 - [ ] Explicit policy on the group; `TypedResults`; `ToProblem()` for failures

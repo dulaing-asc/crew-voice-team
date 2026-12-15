@@ -1,9 +1,9 @@
 # Module File Templates
 
 Templates for the five projects. Replace placeholders:
-- `{ModuleName}`: PascalCase module name (e.g. `Conversations`)
+- `{ModuleName}`: PascalCase module name (e.g. `Feedback`)
 - `{EntityName}`: PascalCase aggregate name (e.g. `FeedbackItem`)
-- `{module_lower}`: lowercase: schema, role prefix and route (e.g. `conversations`)
+- `{module_lower}`: lowercase: schema, role prefix and route (e.g. `feedback`)
 - `{entity_snake}`: snake_case table name (e.g. `feedback_item`)
 
 Paths are relative to `backend/src/Modules/{ModuleName}/`.
@@ -93,7 +93,7 @@ public sealed class {EntityName} : Entity<Guid>, IAuditable   // IAuditable: opt
 }
 ```
 
-### `{ModuleName}.Domain/{EntityName}s/{EntityName}.cs` — anonymous data (Responses, Conversations)
+### `{ModuleName}.Domain/{EntityName}s/{EntityName}.cs` — anonymous data (Responses, Feedback)
 ```csharp
 using BuildingBlocks.Primitives;
 
@@ -422,8 +422,8 @@ public static class IdentityModule
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
-        services.AddScoped<IParticipationKeyProvider, HmacParticipationKeyProvider>();
-        services.AddScoped<IOwnerKeyProvider, HmacOwnerKeyProvider>();
+        services.AddScoped<IParticipationKeys, HmacParticipationKeyProvider>();
+        services.AddScoped<IOwnerKeys, HmacOwnerKeyProvider>();
         services.AddScoped<IEmployeeDirectory, GraphEmployeeDirectory>();
         services.AddApplication(typeof(Application.AssemblyReference).Assembly);
         return services;
@@ -477,16 +477,16 @@ public static class {ModuleName}Endpoints
 {
     public static IEndpointRouteBuilder Map{ModuleName}Endpoints(this IEndpointRouteBuilder app)
     {
-        var hr = app.MapGroup("/api/{module_lower}")
+        var hr = app.MapGroup("/api/hr/{module_lower}")
             .WithTags("{ModuleName}")
-            .RequireAuthorization(Policies.Hr);      // route prefix pending D-8
+            .RequireAuthorization(Policies.Hr);      // HR group: /api/hr/* (D-8)
 
         hr.MapPost("/", async Task<Results<Created<IdResponse>, ProblemHttpResult>> (
             Create{EntityName}Request request, ISender sender, CancellationToken ct) =>
         {
             var result = await sender.Send(new Create{EntityName}Command(request.Name), ct);
             return result.IsSuccess
-                ? TypedResults.Created($"/api/{module_lower}/{result.Value}", new IdResponse(result.Value))
+                ? TypedResults.Created($"/api/hr/{module_lower}/{result.Value}", new IdResponse(result.Value))
                 : result.ToProblem();
         })
         .WithSummary("Create a {EntityName}");

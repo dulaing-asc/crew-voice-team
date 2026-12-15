@@ -5,7 +5,7 @@ description: Use this skill when the user asks to "add a background job", "sched
 
 # Background Jobs: Hangfire and the Round Lifecycle
 
-Scheduled work runs in **Hangfire** inside the same App Service as the API, with PostgreSQL storage. The jobs drive the survey round lifecycle: open due rounds, close due rounds (shuffle, delete participation, compute results, release at the minimum group size) and, pending D-4, reminders.
+Scheduled work runs in **Hangfire** inside the same App Service as the API, with PostgreSQL storage. The jobs drive the survey round lifecycle: open due rounds, close due rounds (shuffle, delete participation, compute results, release at the minimum group size) and, after the MVP (D-4), reminders.
 
 Load `references/jobs-patterns.md` for:
 
@@ -16,7 +16,7 @@ Load `references/jobs-patterns.md` for:
 5. **Batching**: one round per job, streaming, Graph paging
 6. **Concurrency**: `DisableConcurrentExecution`, advisory locks, submit-vs-close race
 7. **Idempotency and retries**
-8. **Reminder job** (pending D-4)
+8. **Reminder job** (after the MVP, D-4)
 9. **Privacy rules for jobs**
 10. **Testing jobs**
 
@@ -27,6 +27,6 @@ Load `references/jobs-patterns.md` for:
 3. Every job must be safe to run twice, run late, or crash halfway.
 4. Cross-module jobs call **Contracts only**.
 
-## Conflict note (C-2, D-10)
+## Open decision (C-2, D-10)
 
-The merged `backend/CLAUDE.md` and `backend-modules.md` say jobs are hosted services with a Postgres advisory lock. The team brief and diagram A specify **Hangfire**, which this skill follows (C-2). The advisory-lock idea is kept for the submit-vs-close race. Hangfire's storage schema/role is open (D-10).
+The rules and diagram B leave open whether jobs are **Hangfire** or plain hosted services with a Postgres advisory lock (the review prefers hosted services). This skill designs Hangfire (diagram A and the team brief). Job classes are plain classes with `RunAsync`, so moving to hosted services changes only `JobsRegistration` and the trigger. The advisory lock for the submit-vs-close race stays either way. Hangfire's storage schema/role is open (D-10).

@@ -21,6 +21,6 @@ Project skills for Claude Code. Each folder holds a `SKILL.md`, which Claude loa
 
 ## Precedence
 
-The `crewvoice-dotnet-*` skills follow the agreed architecture diagrams (MVP). Where they differ from `CLAUDE.md` or `.claude/rules/`, the difference is listed in `crewvoice-dotnet-architecture/references/open-decisions.md` (C-1 to C-9) and needs a team decision. Until it is resolved, ask before you build in a conflicting area.
+The `crewvoice-dotnet-*` skills follow the MVP architecture diagrams and the team rules as updated in PR #6 (Identity and Feedback modules, `audit` schema, Employee / HR / HR Admin roles, no anonymous endpoint group). What is still undecided (Hangfire or hosted services, how the audit row is written, the .NET version, role values, ...) is in `crewvoice-dotnet-architecture/references/open-decisions.md`. Ask before building in an open area.
 
 Attribution and licence: see `ATTRIBUTION.md`.
