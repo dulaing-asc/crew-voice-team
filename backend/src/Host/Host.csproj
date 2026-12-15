@@ -11,8 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Modules\Users\Users.Api\Users.Api.csproj" />
-    <ProjectReference Include="..\Modules\Users\Users.Infrastructure\Users.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.Api\Identity.Api.csproj" />
+    <ProjectReference Include="..\Modules\Identity\Identity.Infrastructure\Identity.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Surveys\Surveys.Api\Surveys.Api.csproj" />
     <ProjectReference Include="..\Modules\Surveys\Surveys.Infrastructure\Surveys.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Responses\Responses.Api\Responses.Api.csproj" />
