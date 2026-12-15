@@ -21,11 +21,11 @@ public static IServiceCollection AddCrewVoiceJobs(this IServiceCollection servic
         .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer()
         .UseRecommendedSerializerSettings()
-        .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(configuration.GetConnectionString("Jobs")),
+        .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(configuration.GetConnectionString("Hangfire"))   // hangfire_app login only,
             new PostgreSqlStorageOptions
             {
-                SchemaName = "hangfire",                       // D-10: own schema + role
-                PrepareSchemaIfNecessary = false,              // schema is created by setup/migrations, not at runtime
+                SchemaName = "hangfire",                       // OD-2: own schema, own logins (hangfire_owner / hangfire_app)
+                PrepareSchemaIfNecessary = false,              // hangfire_app has no DDL; the owner login creates the tables at deploy time
                 InvisibilityTimeout = TimeSpan.FromMinutes(30),
             })
         .WithJobExpirationTimeout(TimeSpan.FromDays(1)));      // keep finished job history short (D-19)
@@ -59,7 +59,7 @@ public static WebApplication UseCrewVoiceJobs(this WebApplication app)
 
 - Hangfire passes a real cancellation token in place of `CancellationToken.None` (server shutdown).
 - **Dashboard:** not mapped in production. If the team wants it, map it behind an ops-only policy (not HR) and remember it shows job arguments and state (another reason arguments are ids only).
-- Hangfire tables live outside the module schemas; their schema and DB role are D-10. `PrepareSchemaIfNecessary = false` means the schema must be created by setup (like `01-modules.sh` does for modules).
+- Hangfire tables live in their own `hangfire` schema, outside the module schemas, so job data never sits in a module schema (decided, PR #12). The schema, `hangfire_owner` and `hangfire_app` are created by `01-modules.sh` locally. The running app connects as `hangfire_app` (data access only), so it cannot create tables: the tables are created in the deploy step under `hangfire_owner`, never at app startup. How the deploy step runs Hangfire's schema install is not agreed yet: ask before wiring it. Module jobs still reach module data only through Contracts, on each module's own `_app` connection.
 - One App Service instance in the MVP. Hangfire's distributed locks make multiple instances safe for the jobs; the advisory lock (§6) protects the submit-vs-close race regardless.
 
 ---

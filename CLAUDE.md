@@ -7,8 +7,8 @@ employee identity is the central design constraint.** MVP due 31 Dec 2026.
 
 Read first: `README.md`, `CONTRIBUTING.md` and `docs/architecture.md`
 (interim draft, until the Technical Design Document is approved). Its
-section 11 still lists four decisions as open; "Decisions" below records the
-answers the team has given, and they win over it until the document is updated.
+section 11 records the four decisions below as answered. One point is still
+open there: who creates `audit.hr_action` (OD-5, a proposal).
 
 ## Architecture in one paragraph
 
@@ -146,10 +146,12 @@ Frontend commands: see `frontend/` once it is scaffolded.
 One database (`crewvoice`). One schema per module (`surveys`, `responses`,
 `feedback`, `audit`) plus `hangfire`. Each schema has two logins:
 `<module>_owner` (migrations only, deploy step) and `<module>_app` (runtime,
-data access only), each limited to its own schema. The local script still
-creates one `<module>_app` role that owns its schema, and has no `hangfire`
-schema or audit grants; update it to this. `crewvoice_admin` is for setup only
-and must never appear in an app connection string. Never read or edit `.env`.
+data access only), each limited to its own schema. The local script
+(`infrastructure/docker/postgres/init/01-modules.sh`) creates all of them, with
+default privileges so every table the owner creates is usable by its `_app`
+login. On `audit`, the module `_app` logins get INSERT only and `audit_app`
+gets SELECT only. `crewvoice_admin` is for setup only and must never appear in
+an app connection string. Never read or edit `.env`.
 
 ## Git workflow
 

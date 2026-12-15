@@ -105,9 +105,9 @@ public async Task Handle_RoundNotOpen_ReturnsRoundClosedAndStoresNothing()
 
 ### Database
 
-- Real PostgreSQL 17, built by `infrastructure/docker/postgres/init/01-modules.sh` so the four schemas (`surveys`, `responses`, `feedback`, `audit`) and their `<module>_app` roles exist. Identity has none.
-- Runner: **Testcontainers recommended** (D-22, not decided). It never touches local data. It needs `Testcontainers.PostgreSql` added to `IntegrationTests.csproj`; adding the package is a change for the team to approve.
-- Connect as the module's role. `crewvoice_admin` (the container superuser) is used **only** in fixture setup: running the init script and applying migrations (D-13).
+- Real PostgreSQL 17, built by `infrastructure/docker/postgres/init/01-modules.sh` so the five schemas (`surveys`, `responses`, `feedback`, `audit`, `hangfire`) and their `<schema>_owner` and `<schema>_app` logins exist. Identity has none.
+- Runner: **Testcontainers** (decided, PR #12). It never touches local data. It needs `Testcontainers.PostgreSql` added to `IntegrationTests.csproj`.
+- Connect as the module's `_app` login. Use `<module>_owner` only to run the migration bundle (as the deploy pipeline does) and `crewvoice_admin` (the container superuser) only in fixture setup.
 - Never wipe a shared database. With Testcontainers each run gets a fresh container; reset between tests with `TRUNCATE` run as the module role on its own tables.
 
 ```csharp
@@ -118,10 +118,11 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder()
         .WithImage("postgres:17")
         .WithDatabase("crewvoice")
-        .WithEnvironment("SURVEYS_DB_PASSWORD", TestPassword)
-        .WithEnvironment("RESPONSES_DB_PASSWORD", TestPassword)
-        .WithEnvironment("FEEDBACK_DB_PASSWORD", TestPassword)
-        .WithEnvironment("AUDIT_DB_PASSWORD", TestPassword)
+        .WithEnvironment("SURVEYS_OWNER_DB_PASSWORD", TestPassword).WithEnvironment("SURVEYS_APP_DB_PASSWORD", TestPassword)
+        .WithEnvironment("RESPONSES_OWNER_DB_PASSWORD", TestPassword).WithEnvironment("RESPONSES_APP_DB_PASSWORD", TestPassword)
+        .WithEnvironment("FEEDBACK_OWNER_DB_PASSWORD", TestPassword).WithEnvironment("FEEDBACK_APP_DB_PASSWORD", TestPassword)
+        .WithEnvironment("AUDIT_OWNER_DB_PASSWORD", TestPassword).WithEnvironment("AUDIT_APP_DB_PASSWORD", TestPassword)
+        .WithEnvironment("HANGFIRE_OWNER_DB_PASSWORD", TestPassword).WithEnvironment("HANGFIRE_APP_DB_PASSWORD", TestPassword)
         .WithResourceMapping(
             new FileInfo(RepoPaths.InitScript),                 // infrastructure/docker/postgres/init/01-modules.sh
             "/docker-entrypoint-initdb.d/")
@@ -363,7 +364,7 @@ Integration tests, all tagged `[Trait("Category", "Privacy")]`. Each row is requ
 | Bodies | `Responses_NeverEchoContentOrKeys` | scan every response body in the privacy suite: no answer/message text, no key bytes, no oid |
 | Bodies | `Api_SetsNoCookies` | no `Set-Cookie` header on any endpoint |
 | Logs | `Logs_NormalAndErrorPaths_HaveNoIdentifiersOrContent` | `InMemoryLogSink` and `ActivityCollector` contain no synthetic oid, email, answer text, message text or key bytes; also after a forced exception |
-| Audit | `Audit_HrAction_SavedInSameTransaction` | HR action + audit row commit together; a rollback leaves neither (D-3b decides how the row is written) |
+| Audit | `Audit_HrAction_SavedInSameTransaction` | HR action + audit row commit together; a rollback leaves neither. The row is plain SQL on the module's connection (OD-3); the table does not exist until OD-5 is settled, so create it as `audit_owner` in test setup |
 | Code | `Code_NeverUsesEnableSensitiveDataLogging` | grep of `backend/src` finds no `EnableSensitiveDataLogging` (same check as CI) |
 
 Helpers:

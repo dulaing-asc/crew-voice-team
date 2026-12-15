@@ -291,20 +291,22 @@ public sealed class SurveyConfiguration : IEntityTypeConfiguration<Survey>
 public abstract class BaseDbContext(DbContextOptions options, AuditBuffer auditBuffer, IClock clock)
     : DbContext(options), IUnitOfWork
 {
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.ApplyHrActionMapping();   // HR audit entity; audit schema, write mechanism pending D-3b; excluded from module migrations
-    }
+    // No OnModelCreating mapping for audit.hr_action: it is written with plain SQL (OD-3), never through a DbSet.
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // One transaction for the entity changes and the audit insert (use the execution strategy if retries are on).
+        await using var tx = Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken) : null;
         foreach (var entry in ChangeTracker.Entries<IAuditable>())   // ONLY opt-in entities
         {
             if (entry.State == EntityState.Added) entry.Property(nameof(IAuditable.CreatedOn)).CurrentValue = clock.UtcNow;
             if (entry.State is EntityState.Added or EntityState.Modified) entry.Property(nameof(IAuditable.UpdatedOn)).CurrentValue = clock.UtcNow;
         }
-        auditBuffer.DrainInto(this);           // pending HR actions → same transaction
-        return await base.SaveChangesAsync(cancellationToken);
+        var changes = await base.SaveChangesAsync(cancellationToken);
+        await auditBuffer.FlushAsync(Database, cancellationToken);   // plain SQL INSERT into audit.hr_action, same connection and transaction
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
+        return changes;
     }
 }
 ```
@@ -479,8 +481,8 @@ dotnet ef database update --project ... --startup-project ... --context <Module>
 dotnet ef migrations remove --project ... --startup-project ... --context <Module>DbContext
 ```
 
-- Local dev: the Host may call `Database.MigrateAsync()` per module when `IsDevelopment()`.
-- Which login runs migrations in Azure (module role vs a separate one; CI bundle vs startup) is **not decided** (D-13). Ask before wiring it.
+- Migrations **never run at app startup** (decided, PR #12). Each module's migrations are built as an EF migration bundle (`dotnet ef migrations bundle`) and run in the deploy pipeline as `<module>_owner`. Local dev runs the same bundle against the local database.
+- The running app connects as `<module>_app` (data access only, no DDL). The `<module>_owner` connection string exists only in the deploy step, never in app configuration.
 - Never edit a merged migration; add a new one.
 - Review every migration on anonymous tables for: timestamp columns, `DEFAULT now()`, identity/serial columns, FKs to other schemas. All forbidden.
 
@@ -488,10 +490,10 @@ dotnet ef migrations remove --project ... --startup-project ... --context <Modul
 
 ## 7. Schemas and roles
 
-- Local schemas and `<module>_app` roles come from `infrastructure/docker/postgres/init/01-modules.sh`; each role owns its schema and has `search_path` set to it.
-- App connection strings use the module role. `crewvoice_admin` is for setup only.
+- Local schemas and the `<schema>_owner` / `<schema>_app` logins come from `infrastructure/docker/postgres/init/01-modules.sh`; each `_owner` owns its schema, each `_app` has `search_path` set to it and gets data access on whatever the owner creates (default privileges).
+- App connection strings use the `_app` login. `crewvoice_admin` is for setup only; `_owner` is for the migration bundle only.
 - A module role has no rights on other schemas; integration tests assert this (`crewvoice-dotnet-testing`).
-- The HR audit table's schema and grants depend on D-3b (INSERT-only grant or a separate connection).
+- The HR audit table (`audit.hr_action`) is not mapped by any module `DbContext` and has no module migration. Module `_app` logins have INSERT only on it. Who creates the table is OD-5 (open): see `crewvoice-dotnet-architecture/references/open-decisions.md`.
 
 ---
 

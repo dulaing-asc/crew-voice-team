@@ -20,14 +20,15 @@ Crew Voice is a **modular monolith**: one ASP.NET Core app on one Azure App Serv
 
 Anonymity is enforced structurally: no employee ID is stored anywhere (employees are recognised only through one-way keys), no foreign keys cross schemas, content is envelope-encrypted with Azure Key Vault, answers carry no key and no timestamp, participation is deleted when a round closes, and results appear only for 7 or more answers. See [docs/architecture.md](docs/architecture.md) for the full design.
 
-> `docs/architecture.md` is an interim draft. Four decisions are still open and need tech lead approval: the .NET version, Hangfire or hosted services for background jobs, how the audit row is written, and the Entra role values. See section 11 of that document.
+> `docs/architecture.md` is an interim draft. The four earlier open decisions are answered (.NET 11, Hangfire, audit rows written in the module's own transaction, and the Entra roles `Employee`, `CrewVoice.HR` and `CrewVoice.HRAdmin`). One point is still open and needs tech lead approval: who creates the audit table. See section 11 of that document.
 
 ## Tech stack
 
 | Area | Choice |
 |---|---|
-| Backend | ASP.NET Core, Clean Architecture per module, REST (.NET version is an open decision) |
-| Data | PostgreSQL (Azure Flexible Server), EF Core, one `DbContext` and migration set per module |
+| Backend | ASP.NET Core on .NET 11, Clean Architecture per module, REST |
+| Data | PostgreSQL (Azure Flexible Server), EF Core, one `DbContext` and migration set per module. Migrations run in the deploy pipeline, not at app startup |
+| Background jobs | Hangfire (Hangfire.PostgreSql), in its own `hangfire` schema |
 | Frontend | React + TypeScript + Vite, one project with Employee and HR portals |
 | Auth | Microsoft Entra ID (MSAL), app roles Employee, HR and HR Admin |
 | Secrets | Azure Key Vault + Managed Identity |
@@ -67,10 +68,10 @@ cp .env.example .env     # then set local-only passwords
 docker compose up -d     # PostgreSQL 17 on 127.0.0.1:5432
 ```
 
-The first start creates the four data-module schemas (`surveys`, `responses`, `feedback`, `audit`), each with its own login role (`surveys_app`, and so on) limited to that schema. Identity is stateless and has none. If you started the database before the schemas changed, run `docker compose down -v` once to recreate it. Example connection string for the Surveys module:
+The first start creates five schemas (`surveys`, `responses`, `feedback`, `audit` and `hangfire`). Each has two logins, limited to that schema: `<schema>_owner` (runs migrations, a deploy step) and `<schema>_app` (the running app, data access only). Identity is stateless and has none. The `*_app` logins of Surveys, Responses and Feedback can only INSERT into `audit.hr_action`; `audit_app` can only read it. If you started the database before this change, run `docker compose down -v` once to recreate it, and add the new password variables from `.env.example` to your `.env`. Example connection string for the Surveys module (the app uses the `_app` login; the `_owner` login is for migrations only):
 
 ```text
-Host=localhost;Port=5432;Database=crewvoice;Username=surveys_app;Password=<SURVEYS_DB_PASSWORD from .env>
+Host=localhost;Port=5432;Database=crewvoice;Username=surveys_app;Password=<SURVEYS_APP_DB_PASSWORD from .env>
 ```
 
 Run `docker compose down -v` to wipe the data and start fresh.

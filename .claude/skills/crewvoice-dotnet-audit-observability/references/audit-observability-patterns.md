@@ -8,7 +8,8 @@
 // BuildingBlocks.Application.Audit
 public interface IAuditLog
 {
-    /// Records an HR action. Persisted by the current module's SaveChangesAsync, in the same transaction.
+    /// Records an HR action. Inserted into audit.hr_action on the module's own connection and
+    /// transaction when the module's SaveChangesAsync runs, so it commits or rolls back with the action.
     void Record(AuditAction action, string target);
 }
 
@@ -21,7 +22,9 @@ public enum AuditAction
 }
 ```
 
-Implementation (`BuildingBlocks.Infrastructure.Audit`):
+**Decided (PR #12, OD-3):** the row is written with **plain SQL on the module's own connection and transaction**. No module `DbContext` maps `audit.hr_action` (no `DbSet`, no entity configuration, no migration in any module). Every module's `_app` login has `INSERT` only on the table (no `SELECT`, `UPDATE`, `DELETE`) and a trigger rejects `UPDATE` and `DELETE`. The app generates the row id, so the insert has **no `RETURNING`** (that would need `SELECT`).
+
+Implementation (`BuildingBlocks.Infrastructure.Audit`). `Record` only buffers; `BaseDbContext.SaveChangesAsync` writes the buffered rows through the same context:
 
 ```csharp
 public sealed class AuditBuffer
@@ -29,10 +32,17 @@ public sealed class AuditBuffer
     private readonly List<HrActionRecord> _pending = [];
     internal void Add(HrActionRecord record) => _pending.Add(record);
 
-    public void DrainInto(DbContext db)                    // called by BaseDbContext.SaveChangesAsync
+    // Called by BaseDbContext.SaveChangesAsync, after base.SaveChangesAsync, inside the same transaction.
+    public async Task FlushAsync(DatabaseFacade database, CancellationToken ct)
     {
-        if (_pending.Count == 0) return;
-        db.Set<HrActionRecord>().AddRange(_pending);
+        foreach (var r in _pending)
+        {
+            await database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO audit.hr_action (id, hr_oid, hr_name, action, target, performed_at)
+                VALUES ({r.Id}, {r.HrOid}, {r.HrName}, {r.Action}, {r.Target}, {r.PerformedAt})
+                """, ct);                                   // interpolated = parameters, never string concat
+        }
         _pending.Clear();
     }
 }
@@ -40,7 +50,7 @@ public sealed class AuditBuffer
 // BuildingBlocks.Application.Audit: implemented by the Identity module (same object as ICurrentUser.HrActor)
 public interface IHrActorAccessor
 {
-    (Guid HrOid, string DisplayName) GetHrActor();       // throws if the caller is not HR
+    (Guid HrOid, string DisplayName) GetHrActor();       // throws if the caller is not HR or HR Admin
 }
 
 internal sealed class AuditLog(AuditBuffer buffer, IHrActorAccessor hrActor, IClock clock) : IAuditLog
@@ -53,12 +63,12 @@ internal sealed class AuditLog(AuditBuffer buffer, IHrActorAccessor hrActor, ICl
     }
 }
 
-// Scoped, so one request = one buffer, drained by whichever module DbContext saves.
+// Scoped, so one request = one buffer, flushed by whichever module DbContext saves.
 services.AddScoped<AuditBuffer>();
 services.AddScoped<IAuditLog, AuditLog>();
 ```
 
-`IHrActorAccessor` lives in BuildingBlocks and Identity implements it, because `backend-modules.md` forbids BuildingBlocks from referencing a module (so it can't use `Identity.Contracts.ICurrentUser`).
+`HrActionRecord` is a plain record, **not** an EF entity. `IHrActorAccessor` lives in BuildingBlocks and Identity implements it, because `backend-modules.md` forbids BuildingBlocks from referencing a module (so it can't use `Identity.Contracts.ICurrentUser`).
 
 ### Target format
 
@@ -68,34 +78,54 @@ services.AddScoped<IAuditLog, AuditLog>();
 
 ### Same transaction
 
-The command handler calls `Record(...)` and then `unitOfWork.SaveChangesAsync()`. `BaseDbContext` drains the buffer into the same `SaveChanges`, so the action and its audit row commit or roll back together. A handler that saves through two contexts is a design error (see `crewvoice-dotnet-module-contracts` §6).
+The command handler calls `Record(...)` and then `unitOfWork.SaveChangesAsync()`. In `BaseDbContext.SaveChangesAsync`:
+
+```csharp
+public override async Task<int> SaveChangesAsync(CancellationToken ct = default)
+{
+    // One explicit transaction around the entity changes and the audit insert (use the execution
+    // strategy's ExecuteAsync if retries are enabled). ExecuteSqlAsync joins the context's current transaction.
+    await using var tx = Database.CurrentTransaction is null
+        ? await Database.BeginTransactionAsync(ct) : null;
+    var changes = await base.SaveChangesAsync(ct);
+    await auditBuffer.FlushAsync(Database, ct);
+    if (tx is not null) await tx.CommitAsync(ct);
+    return changes;
+}
+```
+
+If the action fails or the insert fails, both roll back: the action never succeeds without its log row. This is why OD-3 chose a single database transaction over an outbox or an async write. A handler that saves through two contexts is a design error (see `crewvoice-dotnet-module-contracts` §6).
 
 Read-only HR actions that should be audited (`ResultsViewed`, exports): the query handler records and calls a minimal `SaveChangesAsync` on its module's UoW. Ask whether views must be audited; diagram B audits "every HR action".
 
+### Reading the log (HR Admin)
+
+HR Admin reads the log through the separate **SELECT-only `audit_app` login** (`/api/admin/*`, role `CrewVoice.HRAdmin`), never through a module login. Use plain SQL with that connection string. Where this read code lives (there is no Audit module project) is part of the open point OD-5: ask before building it.
+
 ---
 
-## 2. Audit table and storage (D-3b)
+## 2. Audit table and storage
 
 ```
 hr_action
-  id            uuid  PK
-  hr_oid        uuid           ← HR person, accountable on purpose
+  id            uuid  PK           ← generated by the app (no RETURNING)
+  hr_oid        uuid               ← HR person, accountable on purpose
   hr_name       varchar(200)
   action        varchar(60)
   target        varchar(120)
-  performed_at  timestamptz    ← HR data: full timestamp is fine
+  performed_at  timestamptz        ← HR data: full timestamp is fine
 ```
 
-Options (decide before creating a migration):
+| Part | Decision |
+|---|---|
+| Schema and owner | `audit`, owned by `audit_owner` (`01-modules.sh` creates the schema, the logins and default privileges) |
+| Module logins (`surveys_app`, `responses_app`, `feedback_app`) | `USAGE` on `audit` and `INSERT` on `hr_action` only |
+| `audit_app` | `SELECT` only (HR Admin reads) |
+| Append-only | No `UPDATE`, `DELETE` or `TRUNCATE` grants, **and** a trigger that rejects `UPDATE`, `DELETE` and `TRUNCATE` (also for the owner) |
+| Mapping | No module `DbContext` maps the table. No module migration touches it |
+| **Open (OD-5)** | **Who creates the table, trigger and grants.** The interim draft proposes a plain SQL migration run by the deploy pipeline as `audit_owner`. Not approved: do not add the table or a migration to the repo until it is |
 
-| Option | How | Notes |
-|---|---|---|
-| B: `audit` schema | One `hr_action` table in `audit`; each module role gets `INSERT` only (no `SELECT/UPDATE/DELETE`); mapped in `BaseDbContext` with `ExcludeFromMigrations()` in module contexts; owned by a small `AuditDbContext` for migrations | The `audit` schema and `audit_app` role exist in `01-modules.sh`; the INSERT grants for module roles do not (decision OD-3 / D-3b, infra change) |
-| Per module | `<schema>.hr_action` in each module, mapped by that module's context | No shared table; HR history split across schemas |
-| Rules' draft | `feedback.hr_audit_log` | Only covers Feedback |
-| A: none | No audit in the MVP | Contradicts B and the rules |
-
-Append-only in every option: no update/delete endpoints, no `UPDATE`/`DELETE` grants for app roles.
+`BaseDbContext` and tests may assume the table exists in an integration database only after OD-5 is settled; until then a test can create it as `audit_owner` in its own setup (see `crewvoice-dotnet-testing`).
 
 ---
 

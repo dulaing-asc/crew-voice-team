@@ -11,7 +11,7 @@ Created through Terraform (`azuread` provider) as a separate infra change; liste
 | Object | Settings |
 |---|---|
 | API app registration ("Crew Voice API") | Single tenant; Application ID URI `api://<api-client-id>`; delegated scope `access_as_user`; access token version 2; **app roles** below; "Assignment required" on the enterprise app |
-| App roles | `Employee`, `HR`, `HR Admin` (D-2). Values pending (A: `HR User`; draft doc: `CrewVoice.HR`, `CrewVoice.HRAdmin`). IT assigns them; the app never does. |
+| App roles | `Employee`, `CrewVoice.HR`, `CrewVoice.HRAdmin` (decided, PR #12). HR Admin has everything HR has, plus read-only access to the audit log. IT assigns them; the app never does. |
 | Employee portal SPA registration | Redirect URI(s) for the employee host; requests `api://<api-client-id>/access_as_user` |
 | HR portal SPA registration | Same scope; HR routes `/api/hr/*`, HR Admin `/api/admin/*` (D-8) |
 | App Service Managed Identity | Graph **application** permission for reading users/app role assignments (D-18), admin-consented by Ascentic IT |
@@ -39,8 +39,8 @@ public static IServiceCollection AddCrewVoiceAuthentication(this IServiceCollect
 
     services.AddAuthorizationBuilder()
         .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())   // deny by default
-        .AddPolicy(Policies.Employee, p => p.RequireRole(Roles.Employee, Roles.Hr))
-        .AddPolicy(Policies.Hr, p => p.RequireRole(Roles.Hr))
+        .AddPolicy(Policies.Employee, p => p.RequireRole(Roles.Employee, Roles.Hr, Roles.HrAdmin))
+        .AddPolicy(Policies.Hr, p => p.RequireRole(Roles.Hr, Roles.HrAdmin))   // HR Admin includes HR
         .AddPolicy(Policies.HrAdmin, p => p.RequireRole(Roles.HrAdmin));
     return services;
 }
@@ -57,15 +57,15 @@ public static IServiceCollection AddCrewVoiceAuthentication(this IServiceCollect
 
 - Single tenant: validate issuer for Ascentic's tenant only; reject tokens with another `tid`.
 - Bearer tokens only; **no cookies** (the API sets none). No auth state in the browser beyond MSAL's.
-- Whether an HR user also needs the `Employee` role to answer surveys is not decided (D-2); the policy above lets HR call employee endpoints. HR Admin is a separate role: it does not pass the `Hr` policy unless the team decides otherwise (D-2).
+- Whether an HR user also needs the `Employee` role to answer surveys is not decided; the `Employee` policy above lets HR and HR Admin call employee endpoints. HR Admin passes the `Hr` policy (decided, PR #12) and is the only role that passes `HrAdmin`, which guards `/api/admin/*` (the audit log, read-only).
 
 ```csharp
 // BuildingBlocks.Api/Authorization/Roles.cs: the ONLY place role values appear
 public static class Roles
 {
     public const string Employee = "Employee";
-    public const string Hr = "HR.TBD";   // D-2: replace with the app role value once IT creates it
-    public const string HrAdmin = "HRADMIN.TBD";   // D-2: same
+    public const string Hr = "CrewVoice.HR";
+    public const string HrAdmin = "CrewVoice.HRAdmin";
 }
 
 public static class Policies
@@ -76,7 +76,7 @@ public static class Policies
 }
 ```
 
-The `"HR.TBD"` and `"HRADMIN.TBD"` placeholders make HR endpoints unusable until the role value is decided (D-2), which is intentional.
+The role values are decided (PR #12) and defined only in `Roles`. Everything else references the constants, never the strings.
 
 ---
 
@@ -102,7 +102,7 @@ public interface ICurrentUser
 {
     bool IsAuthenticated { get; }
     bool IsInRole(string role);
-    HrActor HrActor { get; }   // HR only; throws InvalidOperationException otherwise
+    HrActor HrActor { get; }   // HR or HR Admin only; throws InvalidOperationException otherwise
 }
 public sealed record HrActor(Guid HrOid, string DisplayName);
 ```
@@ -117,7 +117,7 @@ internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentU
     public bool IsAuthenticated => User.Identity?.IsAuthenticated == true;
     public bool IsInRole(string role) => User.IsInRole(role);
 
-    public HrActor HrActor => IsInRole(Roles.Hr)
+    public HrActor HrActor => IsInRole(Roles.Hr) || IsInRole(Roles.HrAdmin)
         ? new HrActor(ReadOid(), User.FindFirstValue("name") ?? "HR")
         : throw new InvalidOperationException("Caller is not HR.");
 
@@ -144,7 +144,7 @@ internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentU
 employee.MapGet("/api/me", (ICurrentUser user, ClaimsPrincipal principal) =>
     TypedResults.Ok(new MeResponse(
         DisplayName: principal.FindFirstValue("name") ?? "",
-        IsHr: user.IsInRole(Roles.Hr))))
+        IsHr: user.IsInRole(Roles.Hr) || user.IsInRole(Roles.HrAdmin))))
     .WithSummary("Who am I (for the portal)");
 
 public sealed record MeResponse(string DisplayName, bool IsHr);
