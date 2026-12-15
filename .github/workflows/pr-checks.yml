@@ -17,7 +17,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          scopes='users|surveys|responses|conversations|blocks|web-employee|web-admin|web|db|infra|ci'
+          scopes='identity|surveys|responses|feedback|audit|blocks|web-employee|web-admin|web|db|infra|ci'
           types='feat|fix|refactor|test|docs|chore|infra|ci|hotfix'
           title_re="^(${types})(\((${scopes})\))?!?: [a-z0-9].*[^.]$"
           status=0

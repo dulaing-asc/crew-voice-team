@@ -17,7 +17,7 @@ Keep branches alive for two working days at most and pull requests under about 4
 Conventional Commits with the module as the scope: `<type>(<scope>): <subject>`.
 
 - Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `infra`, `ci`, `hotfix`
-- Scopes: `users`, `surveys`, `responses`, `conversations`, `blocks`, `web-employee`, `web-admin`, `web`, `db`, `infra`, `ci`
+- Scopes: `identity`, `surveys`, `responses`, `feedback`, `audit`, `blocks`, `web-employee`, `web-admin`, `web`, `db`, `infra`, `ci`
 - Subject: imperative, lowercase, no full stop, at most 72 characters
 - Body explains why, not what, wrapped at 72 characters
 - Footer: `Refs #42` while work continues, `Closes #42` in the final change
@@ -40,7 +40,7 @@ Reviews: at least one approval from someone other than the author. Respond withi
 2. Start the database: `docker compose up -d`
 3. Run the API and the frontend as described in the [README](README.md#getting-started).
 
-The first start creates one schema and one login role per module (`users_app`, `surveys_app`, `responses_app`, `conversations_app`), each limited to its own schema. To reset the database, run `docker compose down -v` and start again.
+The first start creates one schema and one login role per data module (`surveys_app`, `responses_app`, `feedback_app`, `audit_app`), each limited to its own schema. Identity is stateless and has none. If you started the database before this change, run `docker compose down -v` once to recreate it. To reset the database, run `docker compose down -v` and start again.
 
 ## Privacy and secrets
 

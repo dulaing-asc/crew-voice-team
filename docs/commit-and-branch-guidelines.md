@@ -38,7 +38,7 @@ Does this story touch identity, response or message content, logging or
 telemetry? If yes, how is anonymity kept?
 
 ## Module(s)
-users | surveys | responses | conversations | blocks | web
+identity | surveys | responses | feedback | audit | blocks | web
 
 ## Out of scope
 ```
@@ -122,16 +122,17 @@ by value, with no cross-schema foreign key.
 Refs #42
 ```
 
-**Types** match the branch types above. Add `!` after the scope for a breaking change to a contract or API, for example `feat(users)!: rename IParticipation.TryRecordAsync`, and explain it in a `BREAKING CHANGE:` footer.
+**Types** match the branch types above. Add `!` after the scope for a breaking change to a contract or API, for example `feat(identity)!: rename IParticipationKeys.ForRound`, and explain it in a `BREAKING CHANGE:` footer.
 
 ### Scopes
 
 | Scope | Covers |
 |---|---|
-| `users` | Users module |
+| `identity` | Identity module (stateless) |
 | `surveys` | Surveys module |
 | `responses` | Responses module |
-| `conversations` | Conversations module |
+| `feedback` | Feedback module |
+| `audit` | Audit schema and `IAuditLog` |
 | `blocks` | BuildingBlocks: auth, anonymity guard, crypto, logging, jobs |
 | `web-employee` | Employee portal entry point |
 | `web-admin` | Admin portal entry point |
@@ -153,7 +154,7 @@ Refs #42
 
 Keep pull requests under about 400 changed lines, squash-merge them, and use the pull request title as the final commit message, so `main` reads as one Conventional Commit per story slice.
 
-- **Title:** a valid Conventional Commit, for example `feat(conversations): mark thread as replied`.
+- **Title:** a valid Conventional Commit, for example `feat(feedback): mark item as replied`.
 - **Description:** fill in the template below.
 - **Reviewers:** at least one teammate. Ashanka also reviews changes to module contracts, BuildingBlocks, encryption or the anonymous endpoint group (enforce with a `CODEOWNERS` file).
 - **Reviews:** respond within one working day; resolve every comment before merging.
