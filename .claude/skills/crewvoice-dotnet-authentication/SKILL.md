@@ -21,7 +21,7 @@ Load `references/auth-patterns.md` for:
 ## How to use
 
 1. Load `references/auth-patterns.md`.
-2. Roles are **Employee**, **HR** and **HR Admin** (D-2). Their Entra app-role **values** are not decided: use the `Roles.Employee` / `Roles.Hr` / `Roles.HrAdmin` constants only and don't hard-code strings elsewhere.
+2. Roles are **Employee**, **HR** and **HR Admin**, with Entra app-role values `Employee`, `CrewVoice.HR` and `CrewVoice.HRAdmin` (decided, PR #12). HR Admin has everything HR has, plus the read-only audit log. Use the `Roles.Employee` / `Roles.Hr` / `Roles.HrAdmin` constants only and don't hard-code strings elsewhere.
 3. Put role checks on route groups (`RequireAuthorization(Policies.Hr)`) and resource checks in handlers.
 4. Never read the `oid` outside the Identity module.
 

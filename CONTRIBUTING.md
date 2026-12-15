@@ -40,7 +40,7 @@ Reviews: at least one approval from someone other than the author. Respond withi
 2. Start the database: `docker compose up -d`
 3. Run the API and the frontend as described in the [README](README.md#getting-started).
 
-The first start creates one schema and one login role per data module (`surveys_app`, `responses_app`, `feedback_app`, `audit_app`), each limited to its own schema. Identity is stateless and has none. If you started the database before this change, run `docker compose down -v` once to recreate it. To reset the database, run `docker compose down -v` and start again.
+The first start creates the `surveys`, `responses`, `feedback`, `audit` and `hangfire` schemas. Each has an `_owner` login (runs migrations, a deploy step) and an `_app` login (the running app, data access only), each limited to its own schema. Identity is stateless and has none. If you started the database before this change, run `docker compose down -v` once to recreate it, and copy the new password variables from `.env.example` into your `.env`. To reset the database, run `docker compose down -v` and start again.
 
 ## Privacy and secrets
 

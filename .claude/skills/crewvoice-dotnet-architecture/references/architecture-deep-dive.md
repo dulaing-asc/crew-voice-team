@@ -18,7 +18,7 @@ These match the existing `.csproj` references in `backend/src/Modules/*` and `.c
 **Cross-module rules:**
 - Application or Infrastructure of module A **may** reference module B's `Contracts` project.
 - Module A must **never** reference module B's `Api`, `Application`, `Domain` or `Infrastructure`.
-- No `DbContext` maps a table in another module's schema. The HR audit table (`audit` schema) written through `IAuditLog` is the one open question (D-3b).
+- No `DbContext` maps a table in another module's schema. The HR audit table (`audit.hr_action`) is written through `IAuditLog` with plain SQL on the module's own connection, and no `DbContext` maps it (decided, OD-3).
 - `Contracts` types are interfaces and immutable DTO records only: no EF entities, no domain types, no `HttpContext`.
 
 ---
@@ -90,17 +90,18 @@ Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` cr
 No tables. Employee list and count come from Microsoft Graph at request/job time and are never stored. The dev init script creates no `users` schema or role.
 
 ### HR audit log
-`hr_action`: `hr_oid`, `hr_name`, `action`, `target`, `performed_at`. Append-only, written in the same transaction as the HR action, never employee data. Lives in the `audit` schema; how the module writes it in the same transaction is open (D-3b).
+`hr_action`: `hr_oid`, `hr_name`, `action`, `target`, `performed_at`. Append-only, written in the same transaction as the HR action, never employee data. Lives in the `audit` schema; the module's `_app` login has INSERT only (OD-3). Who creates the table is open (OD-5).
 
 ---
 
 ## 4. Database roles and grants
 
-One login role per module, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev: `surveys_app`, `responses_app`, `feedback_app` and `audit_app`. Identity has no role. Each role **owns** its schema (`CREATE SCHEMA … AUTHORIZATION <module>_app`) and has `search_path` set to it. `crewvoice_admin` is for setup only and never appears in an app connection string.
+Two logins per schema, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev, for `surveys`, `responses`, `feedback`, `audit` and `hangfire`: `<schema>_owner` (owns the schema; used only by the migration bundle in the deploy pipeline) and `<schema>_app` (the running app, data access only). Identity has none. `search_path` is set to the schema for both. `crewvoice_admin` is for setup only and never appears in an app connection string.
 
 - Each module's `DbContext` uses its own connection string (`ConnectionStrings:Surveys`, `:Responses`, `:Feedback`) with its own role.
-- Because module roles own their schemas they *can* run DDL. Which login runs migrations in Azure is **not decided** (D-13): ask before wiring it.
-- Tightening grants per table (e.g. no `UPDATE` on `responses.response`) needs a non-owner runtime role; raise it with D-13.
+- Migrations run in the deploy pipeline as `<module>_owner`, never at app startup (decided, PR #12). The app runs as `<module>_app` and has no DDL rights.
+- Default privileges give each `_app` login SELECT, INSERT, UPDATE, DELETE on tables its owner creates. Tightening per table (e.g. no `UPDATE` on `responses.response`) is a new grant in the migration, not a new login.
+- On `audit`, the `surveys_app`, `responses_app` and `feedback_app` logins get INSERT only, and `audit_app` gets SELECT only (HR Admin reads the log).
 - How module roles authenticate in Azure (password in Key Vault vs one user-assigned managed identity per module) is open decision D-11.
 - This is a guard against mistakes inside one process, not a wall between modules: the NetArchTest rules do the rest.
 
@@ -183,7 +184,7 @@ HR routes are under `/api/hr/*`, HR Admin routes under `/api/admin/*` (D-8, reso
 | Secrets/keys | Azure Key Vault + Managed Identity | Azure.Security.KeyVault.Keys/Secrets, Azure.Identity |
 | Jobs | Hangfire (+ Hangfire.PostgreSql) | Storage schema is D-10 |
 | Telemetry | Application Insights via Azure Monitor OpenTelemetry | Errors only, scrubbed |
-| Tests | xUnit, NetArchTest.Rules, WebApplicationFactory, real PostgreSQL (Testcontainers recommended, not decided) | See `crewvoice-dotnet-testing` |
+| Tests | xUnit, NetArchTest.Rules, WebApplicationFactory, real PostgreSQL via Testcontainers | See `crewvoice-dotnet-testing` |
 | IaC | Terraform (azurerm; azuread for app roles) | `infrastructure/environments/<env>` |
 | CI/CD | GitHub Actions | Build, test, privacy checks, terraform plan/apply, deploy |
 
@@ -199,7 +200,7 @@ Package versions are pinned per `.csproj` until `Directory.Packages.props` is ad
 | PostgreSQL Flexible Server | One database; schemas + roles per module; `log_error_verbosity = TERSE` so unique-violation details (which contain key values) never reach server logs |
 | Key Vault (RBAC) | App identity: *Key Vault Crypto User* on KEKs (wrap/unwrap), *Key Vault Secrets User* on HMAC secrets; no human has unwrap/get in prod |
 | Application Insights | Default IP masking kept; workspace-based |
-| Entra ID (azuread provider) | API app registration with app roles (roles Employee, HR, HR Admin; values not decided, D-2), SPA registrations for the two portals |
+| Entra ID (azuread provider) | API app registration with app roles (roles Employee, HR, HR Admin; values `Employee`, `CrewVoice.HR`, `CrewVoice.HRAdmin`, D-2), SPA registrations for the two portals |
 
 The skills never edit `infrastructure/`; they describe what infrastructure changes a feature needs so they can be raised separately.
 

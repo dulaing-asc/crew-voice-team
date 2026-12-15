@@ -27,6 +27,6 @@ Load `references/jobs-patterns.md` for:
 3. Every job must be safe to run twice, run late, or crash halfway.
 4. Cross-module jobs call **Contracts only**.
 
-## Open decision (C-2, D-10)
+## Decided: Hangfire (OD-2, PR #12)
 
-The rules and diagram B leave open whether jobs are **Hangfire** or plain hosted services with a Postgres advisory lock (the review prefers hosted services). This skill designs Hangfire (diagram A and the team brief). Job classes are plain classes with `RunAsync`, so moving to hosted services changes only `JobsRegistration` and the trigger. The advisory lock for the submit-vs-close race stays either way. Hangfire's storage schema/role is open (D-10).
+Background jobs use **Hangfire** with `Hangfire.PostgreSql`. Hangfire stores job arguments in its own tables, so arguments carry only an id such as `roundId`, never identifiers or content. Its tables live in a dedicated `hangfire` schema with its own `hangfire_owner` (deploy step) and `hangfire_app` (runtime) logins. Job classes stay plain classes with `RunAsync`, and the advisory lock for the submit-vs-close race stays. The local `01-modules.sh` creates the schema and logins; how the deploy step installs Hangfire's tables as `hangfire_owner` is not agreed yet, so ask before wiring it.

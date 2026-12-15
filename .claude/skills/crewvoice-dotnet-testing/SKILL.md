@@ -31,4 +31,4 @@ The `test-writer` agent (`.claude/agents/test-writer.md`) can draft tests; this 
 
 ## Alignment with the rules
 
-`.claude/rules/testing.md` (PR #6) lists the same privacy tests as this skill: role isolation, no employee ID stored, Contracts shape, unlinkable answers, results gate, feedback has no author, audit log, access control (401/403), logs and telemetry, no `EnableSensitiveDataLogging`. This skill adds how to write them. The integration database comes from `01-modules.sh`, which creates the four data-module schemas and roles.
+`.claude/rules/testing.md` (PR #6) lists the same privacy tests as this skill: role isolation, no employee ID stored, Contracts shape, unlinkable answers, results gate, feedback has no author, audit log, access control (401/403), logs and telemetry, no `EnableSensitiveDataLogging`. This skill adds how to write them. The integration database comes from `01-modules.sh`, which creates the schemas and the `_owner` and `_app` logins (five schemas, including `hangfire`).

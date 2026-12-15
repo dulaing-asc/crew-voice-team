@@ -12,35 +12,37 @@ one it follows, or marks the point as open.
 The anonymity design is release-blocking and needs PR-08 sign-off (Ashanka,
 Yusra) before go-live.
 
-## Open decisions (four)
+## Decisions
 
-These four are **not decided**. Do not build on a guess: ask, or keep the
-choice behind one switch (a constant, an option or an interface). Details and
-options are in [§11](#11-open-decisions).
+Four decisions were open in the first version of this draft (OD-1 to OD-4).
+The team answered all four in PR #12 (recorded in `CLAUDE.md` "Decisions").
+One new point is open: who creates the audit table (OD-5, a proposal). Details
+are in [§11](#11-decisions-and-open-points).
 
-| ID | Decision | What is open | Until decided |
+| ID | Decision | Status | Answer |
 |---|---|---|---|
-| **OD-1** | .NET version | .NET 11 (diagram A, every `.csproj` today) or .NET 10 LTS (diagram B, the architecture review) | Keep `net11.0`. Do not change the target framework. |
-| **OD-2** | Background jobs | Hangfire (diagram A) or plain hosted services (diagram B, the review) | Write jobs as plain classes with idempotent steps. Do not add a job library. |
-| **OD-3** | Audit write | How a module writes `audit.hr_action` in the same transaction as the HR action, when each module login is limited to its own schema | Call `IAuditLog.Record` only. Do not create the audit table or its migration. |
-| **OD-4** | Entra app role values | The role names are decided (Employee, HR, HR Admin). The values in the token, and whether HR Admin includes HR, are not. | Keep role values in one place, as placeholders. HR endpoints stay closed. |
+| **OD-1** | .NET version | Decided | .NET 11. Every `.csproj` targets `net11.0` |
+| **OD-2** | Background jobs | Decided | Hangfire with PostgreSQL storage, in its own `hangfire` schema and logins. Job arguments carry IDs only |
+| **OD-3** | Audit write | Decided | `IAuditLog.Record` inserts into `audit.hr_action` with plain SQL on the module's own connection and transaction. Module logins have INSERT-only on it. HR Admin reads through a separate SELECT-only `audit_app` login |
+| **OD-4** | Entra app role values | Decided | `Employee`, `CrewVoice.HR`, `CrewVoice.HRAdmin`. HR Admin has everything HR has, plus the read-only audit log |
+| **OD-5** | Who creates `audit.hr_action`, its trigger and grants | **Open (proposal)** | Needs tech lead approval. See §11.2 |
 
 ## Stack
 
 | Area | Choice |
 |---|---|
-| Backend | ASP.NET Core modular monolith, Clean Architecture per module, REST. Version: **OD-1** |
-| ORM / migrations | EF Core on PostgreSQL. One `DbContext` and one migration set per data module |
+| Backend | ASP.NET Core on .NET 11, modular monolith, Clean Architecture per module, REST |
+| ORM / migrations | EF Core on PostgreSQL. One `DbContext` and one migration set per data module. Migrations run in the deploy pipeline (§3.5) |
 | Frontend | One React + TypeScript project with two portals: Employee and HR |
 | AuthN / AuthZ | Microsoft Entra ID, bearer tokens (no auth cookies), app roles Employee, HR, HR Admin |
-| Database | Azure Database for PostgreSQL, Flexible Server. One schema and one login per module |
-| Background work | Open rounds and close rounds. Mechanism: **OD-2** |
+| Database | Azure Database for PostgreSQL, Flexible Server. One schema per module, each with an owner login (migrations) and an app login (runtime) |
+| Background work | Open rounds and close rounds, run by Hangfire (Hangfire.PostgreSql) |
 | Notifications | None in the MVP. Teams reminders come after the MVP (§5) |
 | Reporting | Results per round, shown only when n ≥ 7 |
 | Observability | Application Insights + OpenTelemetry. Errors only, scrubbed |
 | Secrets | Azure Key Vault, read by the app's Managed Identity |
 | CI/CD and IaC | GitHub Actions, Terraform |
-| Tests | xUnit, NetArchTest, integration tests on real PostgreSQL, Playwright |
+| Tests | xUnit, NetArchTest, integration tests on real PostgreSQL (Testcontainers), Playwright |
 
 ## 1. Modules
 
@@ -130,10 +132,10 @@ on every PR that touches a `*.Contracts` project.
 |---|---|
 | Auth | Entra token validation, app-role policies, the `ICurrentUser` implementation's helpers |
 | Crypto | `EnvelopeCipher` (envelope encryption), HMAC helpers with one secret per purpose |
-| Audit | `IAuditLog` and the append-only HR action record |
+| Audit | `IAuditLog`: inserts the HR action record with plain SQL on the module's own connection and transaction (§3.5) |
 | Validation and errors | Request validation, `ProblemDetails` responses that never echo request content |
 | Logging | OpenTelemetry setup and the identifier-scrubbing processor |
-| Background jobs | Base for the open-round and close-round jobs (**OD-2**) |
+| Background jobs | Hangfire setup and the base for the open-round and close-round jobs |
 | Clock and IDs | Dates only for employee data, UUIDv4 identifiers |
 
 ## 2. Request flow
@@ -145,11 +147,11 @@ dropped it. Roles come from Entra app roles, assigned by IT, not by the app.
 | Group | Routes (working names) | Needs |
 |---|---|---|
 | Employee | `/api/me`, `/api/surveys/...`, `/api/feedback/...` | Employee (or HR) |
-| HR | `/api/hr/*` | HR |
+| HR | `/api/hr/*` | HR or HR Admin |
 | HR Admin | `/api/admin/*` (audit log, read-only) | HR Admin |
 
-Roles are checked on the server for every call, never only in a portal.
-Role values: **OD-4**.
+Roles are checked on the server for every call, never only in a portal. The
+role values are defined once, in BuildingBlocks (§6).
 
 ### 2.1 An employee answers a survey
 
@@ -188,16 +190,18 @@ and App Service HTTP logs are off. *(Carried over from the earlier draft.)*
 
 ## 3. Data layer
 
-One database (`crewvoice`), one schema and one login role per module. Each
-module's `DbContext` uses its own connection string. `crewvoice_admin` is for
-setup only and never appears in an app connection string.
+One database (`crewvoice`), one schema per module plus `hangfire`. Each schema
+has two logins: `<schema>_owner` (migrations only) and `<schema>_app` (the
+running app, data access only), see §3.5. Each module's `DbContext` uses its
+own `<module>_app` connection string. `crewvoice_admin` is for setup only and
+never appears in an app connection string.
 
 ### 3.1 Schemas
 
 ```text
-surveys                    responses                   feedback                 audit
-├─ survey                  ├─ participation (temp.)    ├─ item                  └─ hr_action
-├─ survey_version          ├─ response_staging         ├─ reply
+surveys                    responses                   feedback                 audit             hangfire
+├─ survey                  ├─ participation (temp.)    ├─ item                  └─ hr_action      └─ Hangfire's own
+├─ survey_version          ├─ response_staging         ├─ reply                                      tables (job state)
 ├─ question                ├─ response                 ├─ owner_index
 ├─ question_option         └─ round_result             └─ topic
 └─ round
@@ -214,7 +218,8 @@ surveys                    responses                   feedback                 
 | `feedback.item` | type (question, idea, comment), `sent_on` (date), `body_enc`, `hr_opened_on`, `hr_unread`, `pinned`, `topic_id`. **No author column** |
 | `feedback.reply` | `item_id` (unique), `body_enc`, `replied_on` (date), `owner_read` |
 | `feedback.owner_index` | `owner_key` (HMAC), `item_ids_enc` |
-| `audit.hr_action` | `hr_oid`, `hr_name`, action, target (for example "item 12"), `performed_at`. Append-only, HR staff only |
+| `audit.hr_action` | `hr_oid`, `hr_name`, action, target (for example "item 12"), `performed_at`. Append-only, HR staff only. No module `DbContext` maps it |
+| `hangfire.*` | Hangfire's job tables. Arguments are IDs such as `roundId`, never identifiers or content |
 
 Rules that apply to all tables:
 
@@ -259,11 +264,38 @@ from the earlier draft; the diagrams only say "encrypted".)*
 - Use `EnvelopeCipher` from BuildingBlocks. Never write your own crypto.
 
 How many DEKs, and for what (one per round, per item, per row) is an open
-point in §11.2.
+point in §11.3.
 
 ### 3.4 URLs
 
 No personal IDs and no encoded IDs in URLs. Resource IDs are random UUIDs.
+
+### 3.5 Database logins, migrations and the audit write
+
+Decided in PR #12.
+
+| Login | Used by | Rights |
+|---|---|---|
+| `<schema>_owner` | The EF migration bundle, in the deploy pipeline only | Owns its schema (create, alter, drop). Nothing in any other schema |
+| `<schema>_app` | The running app | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on its own tables and sequences. No DDL |
+| `audit_app` | HR Admin's audit read | `SELECT` only on `audit.hr_action` |
+| `hangfire_owner`, `hangfire_app` | Hangfire storage | Same split, on the `hangfire` schema only |
+
+- **Migrations never run at app startup.** Each module's migrations are built
+  as an EF migration bundle and run in the deploy pipeline as `<module>_owner`.
+  A bug or an injection in the app cannot alter or drop tables, and no
+  schema-changing secret is in the app's configuration. Local development runs
+  the same bundle.
+- **Default privileges.** The local init script sets default privileges for each
+  `_owner`, so every table a migration creates is already usable by the
+  matching `_app` login.
+- **Audit write.** `IAuditLog.Record` inserts into `audit.hr_action` with plain
+  SQL, on the module's own connection and transaction, so the row commits or
+  rolls back with the HR action. Every module's `_app` login has `INSERT` only
+  on that table (no `SELECT`, `UPDATE` or `DELETE`), and a trigger rejects
+  `UPDATE` and `DELETE`. The app generates the row ID, so the insert has no
+  `RETURNING` (that would need `SELECT`). The `audit` schema belongs to
+  `audit_owner`. Who creates the table is OD-5 (§11.2).
 
 ## 4. Background work
 
@@ -275,8 +307,9 @@ No personal IDs and no encoded IDs in URLs. Resource IDs are random UUIDs.
 
 Close must be safe to run twice and safe if it stops half-way. A submit that
 arrives while a round closes is refused. Job arguments carry IDs only, never
-content. One instance for the MVP. Mechanism (Hangfire or hosted services):
-**OD-2**.
+content. One instance for the MVP. Jobs run on Hangfire (Hangfire.PostgreSql),
+whose tables live in the `hangfire` schema with their own logins, so job data
+never sits in a module schema. Keep a short retention for job history.
 
 ## 5. Scope of the MVP
 
@@ -290,17 +323,17 @@ with the product owner.
 
 ## 6. AuthN and roles
 
-| Role | Can |
+| Role (value in the token) | Can |
 |---|---|
-| Employee | Answer surveys, send feedback, My voice |
-| HR | Create and manage surveys, view results, handle the feedback inbox |
-| HR Admin | Read the audit log (read-only) |
+| Employee (`Employee`) | Answer surveys, send feedback, My voice |
+| HR (`CrewVoice.HR`) | Create and manage surveys, view results, handle the feedback inbox |
+| HR Admin (`CrewVoice.HRAdmin`) | Everything HR can do, plus read the audit log (read-only) |
 
-IT assigns roles in Entra. The app never assigns roles. Resource checks live
-in handlers: an employee reaches only items in their own owner index, and the
-results endpoint refuses any round below the group-size threshold. Diagram A
-has no HR Admin; this document follows diagram B and the rules. Role values
-and HR Admin's reach: **OD-4**.
+IT assigns roles in Entra. The app never assigns roles. The role values are
+defined once, in BuildingBlocks, and referenced from there. Resource checks
+live in handlers: an employee reaches only items in their own owner index, and
+the results endpoint refuses any round below the group-size threshold. Diagram
+A has no HR Admin; this document follows diagram B and the rules.
 
 Eligibility (who counts as an employee, for `eligible_n` and reminders) comes
 from the Graph employee list.
@@ -325,7 +358,9 @@ One Application Insights resource, errors only, scrubbed:
   config or logs.
 - Separate secrets per purpose: one KEK per encrypting module, one HMAC secret
   each for `part_key` and `owner_key`, one for sealing blobs.
-- Separate Postgres credentials per module login.
+- Separate Postgres credentials per login (`<schema>_owner` and
+  `<schema>_app`). The owner credentials belong to the deploy pipeline only,
+  never to the app's configuration.
 - One app means one process, so these are guards against mistakes, not a wall
   between modules. The module reference rules (§1.1) do the rest.
 - No humans have `unwrapKey` or `get` in production.
@@ -336,10 +371,12 @@ One Application Insights resource, errors only, scrubbed:
   Environments live under `infrastructure/environments/`.
 - GitHub Actions: build, test, NetArchTest module rules, PR title and
   description checks, a required privacy test suite, plan and apply with
-  approval gates, EF migrations per module.
+  approval gates, one EF migration bundle per module run as that module's
+  `_owner` login.
 - GitHub Projects tracks the work. Local development uses
-  `docker compose up -d`; the init script creates the four module schemas and
-  logins.
+  `docker compose up -d`; the init script creates the `surveys`, `responses`,
+  `feedback`, `audit` and `hangfire` schemas, each with an `_owner` and an
+  `_app` login.
 
 ## 10. Known residual risks
 
@@ -353,72 +390,72 @@ One Application Insights resource, errors only, scrubbed:
   the answers in memory, in separate objects. Nothing links them once stored.
 - Self-identifying free text (PR-06) is only a UI warning, not solved in code.
 
-## 11. Open decisions
+## 11. Decisions and open points
 
-### 11.1 The four open decisions
+### 11.1 The four decisions, now answered
 
-**OD-1 — .NET version.** *Status: open. Needs tech lead approval.*
+All four were open in the first version of this draft. The team answered them
+in PR #12 (recorded in `CLAUDE.md` "Decisions"). Tech lead sign-off is still
+part of approving the TDD.
 
-- Diagram A and every `.csproj` today: .NET 11 (`net11.0`).
-- Diagram B and the architecture review: .NET 10 LTS (supported until
-  November 2028 according to diagram B).
-- Affects: target framework in every project, the App Service runtime, the
-  support window.
-- Until decided: keep `net11.0`.
+**OD-1 — .NET version.** *Decided: .NET 11.* Every `.csproj` targets
+`net11.0`. Do not downgrade. (The review preferred .NET 10 LTS, supported until
+November 2028; the team chose .NET 11.)
 
-**OD-2 — Background jobs.** *Status: open. Needs tech lead approval.*
+**OD-2 — Background jobs.** *Decided: Hangfire* with Hangfire.PostgreSql.
+Hangfire stores job arguments in its own tables, so arguments carry only an ID
+such as `roundId`. The tables live in a `hangfire` schema with their own
+`hangfire_owner` and `hangfire_app` logins. Jobs stay plain classes with
+idempotent steps. Plain hosted services with an advisory lock were the
+alternative.
 
-- Option A: Hangfire with PostgreSQL storage (diagram A). Needs its own
-  storage schema and login, and a short retention for job history.
-- Option B: plain hosted services with a PostgreSQL advisory lock (diagram B,
-  the review, the earlier draft). No extra storage.
-- Affects: dependencies, where job state lives, retries, how close is made
-  safe to rerun.
-- Until decided: jobs are plain classes with idempotent steps, so either host
-  works. Do not add a job library.
+**OD-3 — How the audit row is written.** *Decided: plain SQL on the module's
+own connection and transaction* (the earlier "option A"). `IAuditLog.Record`
+(BuildingBlocks) inserts into `audit.hr_action`. Every module login has
+INSERT-only on it, a trigger rejects UPDATE and DELETE, the app generates the
+row ID (no `RETURNING`), and no module `DbContext` maps the table. HR Admin
+reads the log through a separate SELECT-only `audit_app` login. Why: one
+database transaction is the only way to guarantee an action never succeeds
+without its log row. A separate connection, an outbox or an async write could
+lose it. See §3.5.
 
-**OD-3 — How the audit row is written.** *Status: open. Needs tech lead
-approval.*
+**OD-4 — Entra app role values.** *Decided:* `Employee`, `CrewVoice.HR` and
+`CrewVoice.HRAdmin`. HR Admin has everything HR has, plus read-only access to
+the audit log. The values are defined once, in BuildingBlocks.
 
-- Constraint: `IAuditLog.Record` must commit in the same transaction as the HR
-  action, but each module login can use only its own schema and no `DbContext`
-  may map another schema.
-- Option A: give each module login INSERT-only rights on `audit.hr_action`,
-  and write the row through a small shared writer on the same connection and
-  transaction.
-- Option B: the module writes the audit row through its own separate
-  connection. Simple, but the action and its audit row are no longer atomic.
-- Option C (not in the rules; proposed here): one append-only table per
-  module schema, read together for the audit page.
-- Until decided: call `IAuditLog.Record` only. Create no audit table and no
-  migration for it. The local init script creates the `audit` schema and its
-  login, and grants nothing to other logins.
+**Also decided in PR #12: migrations.** They run in the deploy pipeline as an
+EF migration bundle under `<schema>_owner`, never at app startup. The app
+runs as `<schema>_app`. Integration tests use Testcontainers.
 
-**OD-4 — Entra app role values.** *Status: open. Needs tech lead approval.*
+### 11.2 Open points
 
-- Decided: three roles, Employee, HR and HR Admin. IT assigns them.
-- Open: the exact role values in the token (the earlier draft used
-  `CrewVoice.HR` and `CrewVoice.HRAdmin`; diagram A had only "HR User"); whether
-  HR Admin also passes the HR policy; whether HR must also hold Employee to
-  answer surveys.
-- Until decided: role values live in one place as placeholders, so HR
-  endpoints stay closed rather than guessed open.
+**OD-5 — Who creates `audit.hr_action`, its trigger and the grants.**
+*Status: open. Proposal, needs tech lead approval.* There is no Audit module
+project and no `DbContext` may map the table, so no EF migration set owns it.
+Proposal: a plain SQL migration, run by the deploy pipeline as `audit_owner`,
+in the same stage as the EF bundles and before them (locally, a one-shot step
+in `docker compose` after the database is healthy). It creates the table, a
+trigger that rejects UPDATE, DELETE and TRUNCATE, and the grants, and it is
+idempotent. Alternatives: a small `Audit.Migrations` project with its own EF
+bundle (adds a project and a `DbContext`), or the local init script (runs only
+when a volume is first created, never in Azure). Until decided, the init
+script sets default privileges for `audit_owner`, so the INSERT-only and
+SELECT-only grants apply to whichever table it creates.
 
-### 11.2 Other points to confirm
+### 11.3 Other points to confirm
 
-Not among the four, but not settled either.
+Not settled either.
 
 | Topic | Note |
 |---|---|
 | Teams bot timing | Diagram A: MVP. Diagram B and the rules: after the MVP. This document: after the MVP (§5) |
 | Anonymous endpoint group | Dropped. Every call carries a token. Confirm no anonymous entry point is wanted |
-| Migration login | Module logins own their schemas, so they could run migrations. Not decided |
 | Database authentication in Azure | One Managed Identity cannot be several PostgreSQL logins. Connection strings per module login in Key Vault, or one managed identity per module |
 | Retention | Participation and staging are deleted at close. How long `response`, `round_result`, feedback, backups and telemetry are kept is not set |
 | Rounds that close below 7 | Results are withheld. What happens to the encrypted answers is not set (default: keep, never show) |
 | DEK granularity | Earlier draft: per batch or thread. Proposed now: one per round for answers, one per item for feedback |
 | Group-size threshold | 7 in both diagrams. Keep it in one named constant or one configuration value |
-| Integration test database | Testcontainers (recommended) or the compose database |
+| HR and the Employee role | Whether HR must also hold Employee to answer surveys. Not decided; endpoints currently accept Employee or HR |
 
 ## Appendix A — how participation and answers stay apart
 
@@ -482,16 +519,17 @@ list reachable only with the person's `owner_key`.
 | In-memory response buffer, flushed every 30–60 minutes | Answers written at once to `response_staging`; shuffled at round close |
 | `cohort_insight` and `non_response_rate` | `round_result`, released only after close and only at n ≥ 7 |
 | Non-respondent report for HR | None. HR never sees who didn't answer |
-| `hr_audit_log` inside `conversations` | Separate `audit` schema (write mechanism: OD-3) |
-| Roles: Employee, HR, HR Admin as `CrewVoice.*` | Employee, HR, HR Admin (values: OD-4) |
+| `hr_audit_log` inside `conversations` | Separate `audit` schema, written on the module's own transaction (OD-3) |
+| Roles: Employee, HR, HR Admin as `CrewVoice.*` | Same values (`Employee`, `CrewVoice.HR`, `CrewVoice.HRAdmin`), now confirmed (OD-4). HR Admin includes HR |
 | Bicep | Terraform |
+| Migrations at startup, one login per module | Migration bundle in the deploy pipeline as `<schema>_owner`; the app runs as `<schema>_app` |
 
 ## Sources
 
 - Diagram A: "Crew Voice – Final Architecture (MVP)".
 - Diagram B: "Crew Voice · MVP architecture".
 - The architecture review meeting summary.
-- `CLAUDE.md`, `.claude/rules/` and `backend/CLAUDE.md` (updated in PR #6).
+- `CLAUDE.md`, `.claude/rules/` and `backend/CLAUDE.md` (updated in PR #6 and PR #12).
 
 The diagrams and the review are kept outside the repository. This file is the
 only architecture description in version control until the TDD is approved.

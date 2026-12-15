@@ -375,7 +375,7 @@ services.AddScoped<ISurveysUnitOfWork>(sp => sp.GetRequiredService<SurveysDbCont
 ```
 
 - Commands that persist → inject `I<Module>UnitOfWork`; queries never do.
-- `BaseDbContext.SaveChangesAsync` sets `IAuditable` timestamps (only those) and writes pending HR audit rows in the same transaction.
+- `BaseDbContext.SaveChangesAsync` sets `IAuditable` timestamps (only those) and inserts pending HR audit rows with plain SQL on the same connection and transaction (the audit table is not mapped in any `DbContext`).
 
 ---
 

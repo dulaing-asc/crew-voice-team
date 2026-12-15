@@ -12,8 +12,8 @@ Two different things, with opposite rules:
 
 Load `references/audit-observability-patterns.md` for:
 
-1. **`IAuditLog`**: API, actions, targets, same-transaction write via `BaseDbContext`
-2. **Audit table and storage options** (D-3b)
+1. **`IAuditLog`**: API, actions, targets, same-transaction write: plain SQL on the module's own connection, no `DbContext` mapping
+2. **Audit table, grants and the append-only trigger** (decided: OD-3; open: OD-5)
 3. **What to audit**
 4. **Application Insights / OpenTelemetry setup**: levels, sampling, scrubbing processors
 5. **Privacy-safe logging**: `LoggerMessage`, allowed fields, exceptions
@@ -28,6 +28,8 @@ Load `references/audit-observability-patterns.md` for:
 3. Never log an object, a request, an exception message from the database, or anything employee-related.
 4. `privacy-review` label for any logging/telemetry change.
 
-## Open decision (D-3b)
+## Decided (OD-3, PR #12) and one open point (OD-5)
 
-The rules and diagram B put the HR audit log in the `audit` schema (`audit.hr_action`, append-only, HR staff only, same transaction as the action). What is open is **how a module writes into another schema in that transaction** (INSERT-only grant per module role, or a separate connection). `IAuditLog` hides the choice. Ask before creating the table or a migration for it.
+`IAuditLog.Record` inserts into `audit.hr_action` with plain SQL on the module's own connection and transaction. Every module `_app` login has INSERT only on it, a trigger rejects UPDATE and DELETE, the app generates the row id (no `RETURNING`), and **no module `DbContext` maps the table**. HR Admin reads the log through the separate SELECT-only `audit_app` login. 
+
+**Still open (OD-5):** who creates the table, trigger and grants (the interim draft proposes a deploy-time SQL migration run as `audit_owner`). Do not add the table or a migration to the repo until the tech lead approves it.

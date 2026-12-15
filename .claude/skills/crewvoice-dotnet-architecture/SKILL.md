@@ -9,7 +9,7 @@ Crew Voice is **one ASP.NET Core app on one Azure App Service**, backed by **one
 
 The product promise drives every rule: *HR sees totals and shuffled written answers only after a round closes with at least the minimum group size (7), and nobody (HR, DBAs, developers) can link a person to what they answered or wrote.*
 
-> **Read `references/open-decisions.md` first.** This skill set follows the MVP architecture diagrams and the team rules as updated in PR #6 (Identity and Feedback modules, `audit` schema, three Entra roles, no anonymous endpoint group). What is still open (background jobs, how the audit row is written, .NET version, ...) is listed there. Don't resolve an open item silently.
+> **Read `references/open-decisions.md` first.** This skill set follows the MVP architecture diagrams and the team rules as updated in PR #6 (Identity and Feedback modules, `audit` schema, three Entra roles, no anonymous endpoint group). The answers recorded in PR #12 (.NET 11, Hangfire, audit write, role values, migrations) are listed there as resolved; what is still open (who creates `audit.hr_action`, OD-5, ...) is listed there too. Don't resolve an open item silently.
 
 ## Modules
 
@@ -20,7 +20,7 @@ The product promise drives every rule: *HR sees totals and shuffled written answ
 | **Responses** | Participation (temporary), encrypted answer staging, shuffled answers, round results | `responses` schema, `responses_app` role | Employee identifiers, timestamps on anonymous rows |
 | **Feedback** | Feedback items, one HR reply, topics, pins, owner index for "My voice" | `feedback` schema, `feedback_app` role | Author column, employee identifiers |
 
-The modules in the repo are Identity, Surveys, Responses and Feedback (the `Users` scaffold was renamed to Identity on branch `refactor/identity-feedback-modules`). The dev database script `01-modules.sh` creates the `surveys`, `responses`, `feedback` and `audit` schemas and `<module>_app` roles; Identity has none. The interim architecture draft is `docs/architecture.md`.
+The modules in the repo are Identity, Surveys, Responses and Feedback (the `Users` scaffold was renamed to Identity on branch `refactor/identity-feedback-modules`). The dev database script `01-modules.sh` creates the `surveys`, `responses`, `feedback`, `audit` and `hangfire` schemas, each with `<schema>_owner` and `<schema>_app` logins; Identity has none. The interim architecture draft is `docs/architecture.md`.
 
 ## Project structure (5 projects per module, matching `backend/CrewVoice.slnx`)
 
@@ -156,7 +156,7 @@ app.Run();
 | `backend/src/Host/Jobs/` | Cross-module Hangfire jobs (call Contracts only) |
 | `backend/src/Modules/*/*.Infrastructure/Extensions/<Module>Module.cs` | `Add<Module>Module()` |
 | `backend/tests/ArchitectureTests/` | NetArchTest boundary and privacy rules |
-| `infrastructure/docker/postgres/init/01-modules.sh` | Local schemas + `<module>_app` roles |
+| `infrastructure/docker/postgres/init/01-modules.sh` | Local schemas + `<schema>_owner` and `<schema>_app` logins |
 | `infrastructure/environments/*/` | Terraform |
 | `.github/workflows/` | GitHub Actions |
 
