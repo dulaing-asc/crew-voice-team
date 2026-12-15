@@ -18,6 +18,13 @@
     <Project Path="src/Modules/Surveys/Surveys.Domain/Surveys.Domain.csproj" />
     <Project Path="src/Modules/Surveys/Surveys.Infrastructure/Surveys.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Feedback/">
+    <Project Path="src/Modules/Feedback/Feedback.Api/Feedback.Api.csproj" />
+    <Project Path="src/Modules/Feedback/Feedback.Application/Feedback.Application.csproj" />
+    <Project Path="src/Modules/Feedback/Feedback.Contracts/Feedback.Contracts.csproj" />
+    <Project Path="src/Modules/Feedback/Feedback.Domain/Feedback.Domain.csproj" />
+    <Project Path="src/Modules/Feedback/Feedback.Infrastructure/Feedback.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Identity/">
     <Project Path="src/Modules/Identity/Identity.Api/Identity.Api.csproj" />
     <Project Path="src/Modules/Identity/Identity.Application/Identity.Application.csproj" />
