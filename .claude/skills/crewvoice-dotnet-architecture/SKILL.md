@@ -20,7 +20,7 @@ The product promise drives every rule: *HR sees totals and shuffled written answ
 | **Responses** | Participation (temporary), encrypted answer staging, shuffled answers, round results | `responses` schema, `responses_app` role | Employee identifiers, timestamps on anonymous rows |
 | **Feedback** | Feedback items, one HR reply, topics, pins, owner index for "My voice" | `feedback` schema, `feedback_app` role | Author column, employee identifiers |
 
-The modules in the repo are Identity, Surveys, Responses and Feedback (the `Users` scaffold was renamed to Identity on branch `refactor/identity-feedback-modules`). The dev database script `01-modules.sh` still creates `users` and `conversations` schemas and roles; it must change to `feedback` and `audit` (D-5). Identity needs no schema.
+The modules in the repo are Identity, Surveys, Responses and Feedback (the `Users` scaffold was renamed to Identity on branch `refactor/identity-feedback-modules`). The dev database script `01-modules.sh` creates the `surveys`, `responses`, `feedback` and `audit` schemas and `<module>_app` roles; Identity has none. The interim architecture draft is `docs/architecture.md`.
 
 ## Project structure (5 projects per module, matching `backend/CrewVoice.slnx`)
 

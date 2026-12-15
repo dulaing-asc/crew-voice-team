@@ -3,8 +3,9 @@
 The two MVP architecture diagrams disagreed with each other and with the first version of the team rules. PR #6 (`docs/5-claude-config-mvp-diagrams`, issue #5) brings `CLAUDE.md` and `.claude/rules/*.md` in line with the diagrams. These skills follow the diagrams and the rules from that PR. **Do not silently resolve any OPEN item.** When a task depends on one, say so and ask, or isolate the choice behind one constant/option and say so.
 
 Sources:
-- **A**: "Crew Voice – Final Architecture (MVP)" (`docs/local/Architecture-updated.png`)
-- **B**: "Crew Voice · MVP architecture" (`docs/local/Architecture-updated-claude.png`)
+- **A**: "Crew Voice – Final Architecture (MVP)" (diagram, kept outside the repo)
+- **B**: "Crew Voice · MVP architecture" (diagram, kept outside the repo)
+- **Interim draft**: `docs/architecture.md`. It lists the four open decisions as **OD-1** (.NET version, = D-1b), **OD-2** (background jobs, = C-2), **OD-3** (audit write, = D-3b) and **OD-4** (Entra role values, = the open half of D-2).
 - **Rules**: `CLAUDE.md`, `backend/CLAUDE.md`, `.claude/rules/anonymity.md`, `backend-modules.md`, `testing.md` as updated by PR #6. Before that PR they described the older `ARCHITECTURE.md` draft (Users module, anonymous conversations group, participation recorded in `users`).
 - **Brief**: the team brief these skills were built from (stateless Identity, Hangfire, atomic participation + staging, separate HMAC secrets, NetArchTest privacy tests)
 - **Repo**: `.csproj` files, `infrastructure/docker/postgres/init/01-modules.sh`, `infrastructure/environments/dev`, `.github/workflows/`
@@ -21,7 +22,7 @@ When something is decided, move it to **Resolved**, record who decided and when,
 | D-2 | HR roles | Three Entra app roles: **Employee**, **HR**, **HR Admin**. `/api/hr/*` needs HR; `/api/admin/*` needs HR Admin (reads the audit log). Roles are assigned by IT in Entra, not by the app. The exact app-role **values** are not decided (`Roles.*` constants hold placeholders). | PR #6 (`CLAUDE.md` rule 7) |
 | D-3 (part) | Audit schema | An **`audit`** schema with append-only `audit.hr_action`; HR staff only; written through `IAuditLog.Record(action, target)` in the same transaction as the action; HR Admin reads it. *The write mechanism is still open: see D-3b.* | PR #6, B |
 | D-4 | Teams integration, email, reminders | **Not in the MVP.** Email, the Teams bot, reminders and Report a concern wait for a spec. The reminder design in the jobs skill is for later. | PR #6 (`anonymity.md`) |
-| D-5 | Schema and role names | Data modules: `surveys`, `responses`, `feedback`, `audit`, each with its own login role. Identity has none. `crewvoice_admin` for setup only. *`01-modules.sh` and `.env.example` still create `users` and `conversations`; PR #6 leaves them for later.* | PR #6 (`backend-modules.md`) |
+| D-5 | Schema and role names | Data modules: `surveys`, `responses`, `feedback`, `audit`, each with its own login role. Identity has none. `crewvoice_admin` for setup only. `01-modules.sh` and `docker-compose.yml` create exactly these (no `users`, no `conversations`); `audit_app` gets no rights on other schemas and no module role gets rights on `audit` (D-3b). | PR #6 (`backend-modules.md`) |
 | D-6 | Users vs Identity | Module **Identity**, stateless, no tables, no `DbContext`. The code scaffold was renamed (`Users` → `Identity`) on branch `refactor/identity-feedback-modules`. | PR #6, B, refactor branch |
 | D-7 | Feedback module name | Module **Feedback**, schema `feedback`. Route prefix for employees is a working name (`/api/feedback`). | PR #6, refactor branch |
 | D-8 | HR route layout | `/api/hr/*` (HR), `/api/admin/*` (HR Admin). Employee routes: `/api/me`, `/api/surveys/...`, `/api/feedback/...` (working names). | PR #6, B |
@@ -59,8 +60,8 @@ When something is decided, move it to **Resolved**, record who decided and when,
 | D-19 | Retention periods | Participation and staging are deleted at close. Retention of `response`, `round_result`, feedback, job history, App Insights and backups is not specified. | No automatic purge beyond the decided deletions; flag in reviews. |
 | D-20 | Rounds closing below the threshold | Results are withheld, but what happens to the encrypted answers? | Keep encrypted, never shown, no partial totals. |
 | D-21 | Residual timing risk within one transaction | Rows written in one PostgreSQL transaction share `xmin`. A DBA watching live data can pair `participation`↔`response_staging` (until close) and `owner_index`↔latest `item`. Backups/WAL keep deleted participation for the backup window. | Document as residual risk for the anonymity sign-off; never claim otherwise. |
-| D-22 | Integration-test database runner | Testcontainers vs the compose database (`testing.md`: not decided, Testcontainers recommended). | Testcontainers, built from `01-modules.sh` (once it creates the new schemas). |
+| D-22 | Integration-test database runner | Testcontainers vs the compose database (`testing.md`: not decided, Testcontainers recommended). | Testcontainers, built from `01-modules.sh`. |
 | D-23 | `Identity` project layout | `backend-modules.md` says Identity has no `Domain` data model and no `DbContext`, and to confirm its layout before creating it. The refactor branch keeps all five projects (empty) and the architecture tests forbid EF/Npgsql in Identity. | Five projects, no persistence. |
-| D-24 | Commit and PR scopes | CI allows `users, surveys, responses, conversations, blocks, ...`; there is no `identity` or `feedback`. | Use `users` / `conversations` for Identity / Feedback until `pr-checks.yml` and the guidelines are updated. |
+| D-24 | Commit and PR scopes | **Resolved:** `pr-checks.yml`, the commit guidelines and `CONTRIBUTING.md` allow `identity`, `surveys`, `responses`, `feedback`, `audit`, `blocks`, ... | Use the new scopes. |
 
 PR #6 itself still has to be merged for the "Resolved" rows marked PR #6 to be on `main`.

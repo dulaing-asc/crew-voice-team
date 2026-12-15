@@ -90,7 +90,7 @@ Options (decide before creating a migration):
 
 | Option | How | Notes |
 |---|---|---|
-| B: `audit` schema | One `hr_action` table in `audit`; each module role gets `INSERT` only (no `SELECT/UPDATE/DELETE`); mapped in `BaseDbContext` with `ExcludeFromMigrations()` in module contexts; owned by a small `AuditDbContext` for migrations | Needs a new schema and grants in `01-modules.sh` (infra change) |
+| B: `audit` schema | One `hr_action` table in `audit`; each module role gets `INSERT` only (no `SELECT/UPDATE/DELETE`); mapped in `BaseDbContext` with `ExcludeFromMigrations()` in module contexts; owned by a small `AuditDbContext` for migrations | The `audit` schema and `audit_app` role exist in `01-modules.sh`; the INSERT grants for module roles do not (decision OD-3 / D-3b, infra change) |
 | Per module | `<schema>.hr_action` in each module, mapped by that module's context | No shared table; HR history split across schemas |
 | Rules' draft | `feedback.hr_audit_log` | Only covers Feedback |
 | A: none | No audit in the MVP | Contradicts B and the rules |

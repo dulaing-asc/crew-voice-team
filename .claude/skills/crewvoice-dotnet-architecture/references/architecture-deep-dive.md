@@ -87,7 +87,7 @@ Schema names are the ones `infrastructure/docker/postgres/init/01-modules.sh` cr
 | `topic` | `topic_id` (PK), `name` | |
 
 ### Identity
-No tables. Employee list and count come from Microsoft Graph at request/job time and are never stored. The `users` schema and `users_app` role that the dev init script still creates are leftovers from the old design and should be removed (D-5).
+No tables. Employee list and count come from Microsoft Graph at request/job time and are never stored. The dev init script creates no `users` schema or role.
 
 ### HR audit log
 `hr_action`: `hr_oid`, `hr_name`, `action`, `target`, `performed_at`. Append-only, written in the same transaction as the HR action, never employee data. Lives in the `audit` schema; how the module writes it in the same transaction is open (D-3b).
@@ -96,7 +96,7 @@ No tables. Employee list and count come from Microsoft Graph at request/job time
 
 ## 4. Database roles and grants
 
-One login role per module, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev: `surveys_app`, `responses_app`, `feedback_app` (plus `audit`; the script still creates `users` and `conversations` and needs updating, D-5). Each role **owns** its schema (`CREATE SCHEMA … AUTHORIZATION <module>_app`) and has `search_path` set to it. `crewvoice_admin` is for setup only and never appears in an app connection string.
+One login role per module, created by `infrastructure/docker/postgres/init/01-modules.sh` for local dev: `surveys_app`, `responses_app`, `feedback_app` and `audit_app`. Identity has no role. Each role **owns** its schema (`CREATE SCHEMA … AUTHORIZATION <module>_app`) and has `search_path` set to it. `crewvoice_admin` is for setup only and never appears in an app connection string.
 
 - Each module's `DbContext` uses its own connection string (`ConnectionStrings:Surveys`, `:Responses`, `:Feedback`) with its own role.
 - Because module roles own their schemas they *can* run DDL. Which login runs migrations in Azure is **not decided** (D-13): ask before wiring it.

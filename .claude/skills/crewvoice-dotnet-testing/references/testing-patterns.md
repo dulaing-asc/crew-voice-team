@@ -105,7 +105,7 @@ public async Task Handle_RoundNotOpen_ReturnsRoundClosedAndStoresNothing()
 
 ### Database
 
-- Real PostgreSQL 17, built by `infrastructure/docker/postgres/init/01-modules.sh` so the four schemas and four `<module>_app` roles exist.
+- Real PostgreSQL 17, built by `infrastructure/docker/postgres/init/01-modules.sh` so the four schemas (`surveys`, `responses`, `feedback`, `audit`) and their `<module>_app` roles exist. Identity has none.
 - Runner: **Testcontainers recommended** (D-22, not decided). It never touches local data. It needs `Testcontainers.PostgreSql` added to `IntegrationTests.csproj`; adding the package is a change for the team to approve.
 - Connect as the module's role. `crewvoice_admin` (the container superuser) is used **only** in fixture setup: running the init script and applying migrations (D-13).
 - Never wipe a shared database. With Testcontainers each run gets a fresh container; reset between tests with `TRUNCATE` run as the module role on its own tables.
@@ -118,11 +118,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder()
         .WithImage("postgres:17")
         .WithDatabase("crewvoice")
-        // variable names follow 01-modules.sh as it is today (users, conversations); update with D-5
-        .WithEnvironment("USERS_DB_PASSWORD", TestPassword)
         .WithEnvironment("SURVEYS_DB_PASSWORD", TestPassword)
         .WithEnvironment("RESPONSES_DB_PASSWORD", TestPassword)
-        .WithEnvironment("CONVERSATIONS_DB_PASSWORD", TestPassword)
+        .WithEnvironment("FEEDBACK_DB_PASSWORD", TestPassword)
+        .WithEnvironment("AUDIT_DB_PASSWORD", TestPassword)
         .WithResourceMapping(
             new FileInfo(RepoPaths.InitScript),                 // infrastructure/docker/postgres/init/01-modules.sh
             "/docker-entrypoint-initdb.d/")

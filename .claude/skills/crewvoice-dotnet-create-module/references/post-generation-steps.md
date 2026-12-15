@@ -101,7 +101,7 @@ dotnet user-secrets set "ConnectionStrings:{ModuleName}" "Host=127.0.0.1;Port=54
 
 ## 6. Database schema and role (persisted modules)
 
-Local dev: `infrastructure/docker/postgres/init/01-modules.sh` creates `users`, `surveys`, `responses`, `conversations` (it still needs `feedback` and `audit`, D-5) and a `<module>_app` role that owns each schema. A module with a new name needs that script changed (and a `{MODULE}_DB_PASSWORD` entry in `.env.example`). Raise that as an `infra` change; this skill doesn't edit infrastructure. The init script runs only when the data volume is first created, so developers must recreate it (`docker compose down -v` wipes local data; the user runs it, not Claude).
+Local dev: `infrastructure/docker/postgres/init/01-modules.sh` creates `surveys`, `responses`, `feedback` and `audit` and a `<module>_app` role that owns each schema. A module with a new name needs that script changed (plus a `{MODULE}_DB_PASSWORD` entry in `docker-compose.yml` and `.env.example`). Raise that as an `infra` change; this skill doesn't edit infrastructure. The init script runs only when the data volume is first created, so developers must recreate it (`docker compose down -v` wipes local data; the user runs it, not Claude).
 
 Azure: the same schema/role pair is needed; how the role authenticates is D-11.
 
