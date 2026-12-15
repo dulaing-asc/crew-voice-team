@@ -4,6 +4,8 @@
     <ProjectReference Include="..\Responses.Domain\Responses.Domain.csproj" />
     <ProjectReference Include="..\Responses.Contracts\Responses.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\Identity\Identity.Contracts\Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Surveys\Surveys.Contracts\Surveys.Contracts.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
