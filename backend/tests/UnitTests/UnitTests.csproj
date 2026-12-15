@@ -18,4 +18,16 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\Identity.Application\Identity.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\Identity.Domain\Identity.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Surveys\Surveys.Application\Surveys.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Surveys\Surveys.Domain\Surveys.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Responses\Responses.Application\Responses.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Responses\Responses.Domain\Responses.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Feedback\Feedback.Application\Feedback.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Feedback\Feedback.Domain\Feedback.Domain.csproj" />
+  </ItemGroup>
+
 </Project>
