@@ -4,34 +4,35 @@ Crew Voice is Ascentic's internal feedback and survey platform. Employees can se
 
 - **Delivery target:** MVP ready by 31 December 2026
 - **Product owner:** Head of HR
-- **Status:** early skeleton. The architecture is a draft under review, and the backend and frontend projects are scaffolds.
+- **Status:** early skeleton. The architecture is an interim draft ([docs/architecture.md](docs/architecture.md)) until the Technical Design Document is approved, and the backend and frontend projects are scaffolds.
 
 ## Architecture at a glance
 
-Crew Voice is a **modular monolith**: one React SPA and one .NET API, deployed as one Azure App Service app, backed by one PostgreSQL database with a schema per module. Modules call each other in-process, only through small `Contracts` interfaces.
+Crew Voice is a **modular monolith**: one ASP.NET Core app on one Azure App Service, serving two React portals (Employee and HR) from one React project, backed by one PostgreSQL database with one schema and one login per module. Modules call each other in-process, only through small `Contracts` interfaces.
 
 | Module | Owns | Never holds |
 |---|---|---|
-| Users | Eligibility, HR directory, who responded to which survey | What anyone answered or said |
-| Surveys | Survey definitions, question packs, schedules, status | Any `oid`, any response |
-| Responses | Submitted answers (encrypted), batches, aggregates | Any `oid` |
-| Conversations | Anonymous 1:1 threads with HR, HR inbox | Employee `oid` |
+| Identity | Validates the Entra token, roles, one-way keys, employee list and count. Stateless | Any stored data |
+| Surveys | Surveys, versions, questions, rounds (schedule, state, eligible count) | Any employee ID, any answer |
+| Responses | Participation (until the round closes), encrypted answers, round results | Any employee ID; no key or time on an answer |
+| Feedback | Feedback items, one reply per item, HR inbox, owner index for My voice | An author |
+| Audit | Append-only HR activity log (`audit` schema) | Any employee data |
 
-Anonymity is enforced structurally: employee identity lives only in the Users schema, no foreign keys cross schemas, content is envelope-encrypted with Azure Key Vault, and writes are batched and shuffled. See [docs/local/ARCHITECTURE.md](docs/local/ARCHITECTURE.md) for the full design.
+Anonymity is enforced structurally: no employee ID is stored anywhere (employees are recognised only through one-way keys), no foreign keys cross schemas, content is envelope-encrypted with Azure Key Vault, answers carry no key and no timestamp, participation is deleted when a round closes, and results appear only for 7 or more answers. See [docs/architecture.md](docs/architecture.md) for the full design.
 
-> The architecture review ([meeting summary](docs/local/Crew%20voice%20architecture%20meeting%20summary.md)) lists four blockers to resolve before development starts. Where it differs from `ARCHITECTURE.md` (for example .NET 10 LTS instead of .NET 11, hosted services instead of Hangfire), the review is the more recent view.
+> `docs/architecture.md` is an interim draft. Four decisions are still open and need tech lead approval: the .NET version, Hangfire or hosted services for background jobs, how the audit row is written, and the Entra role values. See section 11 of that document.
 
 ## Tech stack
 
 | Area | Choice |
 |---|---|
-| Backend | ASP.NET Core, Clean Architecture per module, REST (.NET 10 LTS recommended) |
+| Backend | ASP.NET Core, Clean Architecture per module, REST (.NET version is an open decision) |
 | Data | PostgreSQL (Azure Flexible Server), EF Core, one `DbContext` and migration set per module |
-| Frontend | React + TypeScript + Vite, single SPA with Employee and HR sections |
-| Auth | Microsoft Entra ID (MSAL), app roles for HR |
+| Frontend | React + TypeScript + Vite, one project with Employee and HR portals |
+| Auth | Microsoft Entra ID (MSAL), app roles Employee, HR and HR Admin |
 | Secrets | Azure Key Vault + Managed Identity |
 | Observability | Application Insights + OpenTelemetry, identifiers scrubbed |
-| CI/CD and IaC | GitHub Actions, Bicep |
+| CI/CD and IaC | GitHub Actions, Terraform |
 | Tests | xUnit, NetArchTest, Playwright |
 | Tracking | GitHub Projects |
 
@@ -42,16 +43,16 @@ backend/
   CrewVoice.slnx
   src/
     Host/            one app: API endpoints, DI wiring, hosted jobs
-    BuildingBlocks/  auth, anonymity guard, crypto, logging, jobs
-    Modules/         Users, Surveys, Responses, Conversations
+    BuildingBlocks/  auth, crypto, audit, logging, jobs
+    Modules/         Identity, Surveys, Responses, Feedback
                      (each: Contracts, Api, Application, Domain, Infrastructure)
   tests/
 frontend/            React + TypeScript SPA (src/employee, src/hr)
 infrastructure/
   environments/      IaC per environment
 docs/
+  architecture.md    interim architecture draft (until the TDD is approved)
   commit-and-branch-guidelines.md
-  local/             architecture, review notes, MVP specification
 docker-compose.yml
 ```
 
@@ -66,10 +67,10 @@ cp .env.example .env     # then set local-only passwords
 docker compose up -d     # PostgreSQL 17 on 127.0.0.1:5432
 ```
 
-The first start creates the four module schemas (`users`, `surveys`, `responses`, `conversations`), each with its own login role (`users_app`, and so on) limited to that schema. Example connection string for the Users module:
+The first start creates the four data-module schemas (`surveys`, `responses`, `feedback`, `audit`), each with its own login role (`surveys_app`, and so on) limited to that schema. Identity is stateless and has none. If you started the database before the schemas changed, run `docker compose down -v` once to recreate it. Example connection string for the Surveys module:
 
 ```text
-Host=localhost;Port=5432;Database=crewvoice;Username=users_app;Password=<USERS_DB_PASSWORD from .env>
+Host=localhost;Port=5432;Database=crewvoice;Username=surveys_app;Password=<SURVEYS_DB_PASSWORD from .env>
 ```
 
 Run `docker compose down -v` to wipe the data and start fresh.
@@ -104,7 +105,7 @@ Work follows trunk-based development: short-lived branches, reviewed pull reques
 
 - Branches: `<type>/<issue-number>-<short-slug>`, for example `feat/42-survey-builder-publish`
 - Commits and PR titles: Conventional Commits with the module as scope, for example `feat(surveys): version published question packs`
-- PRs that touch the anonymous endpoints, crypto, logging, or the Responses and Conversations modules need the `privacy-review` label
+- PRs that touch keys or crypto, logging or telemetry, a `Contracts` project, audit logging, job arguments, or the Responses and Feedback modules need the `privacy-review` label
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the short version and [docs/commit-and-branch-guidelines.md](docs/commit-and-branch-guidelines.md) for the full rules. PR titles and descriptions are checked automatically.
 
@@ -113,8 +114,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the short version and [docs/commit-an
 | Document | Contents |
 |---|---|
 | [Commit and branch guidelines](docs/commit-and-branch-guidelines.md) | Issues, branching, commits, PRs, releases |
-| [Architecture](docs/local/ARCHITECTURE.md) | Modules, data layer, encryption, anonymity design |
-| [Architecture review summary](docs/local/Crew%20voice%20architecture%20meeting%20summary.md) | Blockers, gaps, recommended stack |
-| [MVP specification v2.0](docs/local/Crew_Voice_MVP_Specification_v2.0.pdf) | Scope, roles, features |
-| [Architecture diagram](docs/local/crew-voice-architecture.png) | Visual overview |
-| [Architecture meeting transcript](docs/local/CrewVoice-Architecture-Meeting-Transcript.docx) | Source discussion |
+| [Architecture (interim draft)](docs/architecture.md) | Modules, data layer, keys and encryption, anonymity design, open decisions. Superseded by the TDD once approved |

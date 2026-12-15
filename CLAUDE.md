@@ -5,9 +5,9 @@ and send feedback (questions, ideas, suggestions, comments) and see replies.
 HR runs surveys, reads the shared inbox and tracks results. **Protecting
 employee identity is the central design constraint.** MVP due 31 Dec 2026.
 
-Read first: `README.md`, `CONTRIBUTING.md`, `docs/local/ARCHITECTURE.md`
-(older draft) and `docs/local/Crew voice architecture meeting summary.md`.
-The two MVP architecture diagrams are newer than both; see "Known conflicts".
+Read first: `README.md`, `CONTRIBUTING.md` and `docs/architecture.md`
+(interim draft, until the Technical Design Document is approved). Four
+decisions in it are still open: see "Open decisions".
 
 ## Architecture in one paragraph
 
@@ -49,7 +49,7 @@ frontend/       one React + TypeScript project, two portals (employee, hr)
 infrastructure/ Docker init scripts, IaC per environment
 docs/specs/     one numbered spec per feature (source of truth for features)
 docs/adr/       architecture decision records
-docs/local/     architecture, review notes, MVP specification
+docs/architecture.md   interim architecture draft (until the TDD is approved)
 ```
 
 Data modules have five projects: `Contracts`, `Api`, `Application`, `Domain`,
@@ -96,19 +96,22 @@ Portal sends answers with the token → Identity validates the token and makes
 transaction → at the round's close date a job shuffles answers, deletes
 participation and releases results if n ≥ 7.
 
-## Known conflicts (resolve before building)
+## Open decisions (resolve before building)
 
-- **.NET version**: newest diagram says .NET 10 LTS; an older one says .NET 11;
-  every `.csproj` targets `net11.0`. Ask before changing.
-- **Background jobs**: one diagram shows Hangfire, the other plain background
-  jobs (the review prefers hosted services). Not decided.
-- **Module and schema names**: diagrams use Identity and Feedback (schemas
-  `surveys`, `responses`, `feedback`, `audit`); older docs, the scaffold and
-  the local database script still use Users, Conversations and `users_app`
-  style roles.
-- **Anonymous endpoint group**: the older architecture had one for
-  `/api/conversations/*`. The diagrams show a token on every call. Treat all
-  endpoints as authenticated until told otherwise.
+Not decided. Ask, or keep the choice behind one switch. Details and options:
+`docs/architecture.md` §11.
+
+- **OD-1 .NET version**: diagram A says .NET 11, diagram B and the review say
+  .NET 10 LTS. Every `.csproj` targets `net11.0`. Do not change it.
+- **OD-2 Background jobs**: Hangfire (diagram A) or hosted services (diagram B,
+  the review). Write jobs as plain classes; add no job library.
+- **OD-3 Audit write**: how a module writes `audit.hr_action` in the same
+  transaction as the HR action across schemas and logins. Call
+  `IAuditLog.Record` only; create no audit table yet.
+- **OD-4 Entra role values**: roles are Employee, HR, HR Admin; the values in
+  the token and HR Admin's reach are not set. Keep them in one place.
+
+There is no anonymous endpoint group: every call carries a token.
 
 ## Commands
 
@@ -131,7 +134,7 @@ appear in an app connection string. Never read or edit `.env`.
 
 - Branch: `<type>/<issue-number>-<short-slug>`, lowercase, max 50 chars.
 - Commits: `<type>(<scope>): <subject>`, imperative, lowercase, max 72 chars.
-  Scopes: users, surveys, responses, conversations, blocks, web-employee,
+  Scopes: identity, surveys, responses, feedback, audit, blocks, web-employee,
   web-admin, web, db, infra, ci.
 - PR title is a Conventional Commit; description has `Closes #<n>` on its
   own line. Squash merge only. Add `privacy-review` for anonymity-sensitive
@@ -162,4 +165,6 @@ spec (approved) → plan → scaffold → tests first → implement → verify.
 - `.claude/skills/spec/`: interviews you and writes a spec
 - `.claude/agents/`: `code-reviewer`, `test-writer`
 - `.claude/hooks/`: blocks access to `.env` and other secrets
+- `.claude/skills/crewvoice-dotnet-*`: backend how-to skills (modules, CQRS,
+  anonymity, crypto, auth, jobs, audit, testing); see `.claude/skills/README.md`
 - `backend/CLAUDE.md`: backend-specific conventions

@@ -1,11 +1,10 @@
 # Anonymity rules
 
 Apply to every change. Anonymity is enforced structurally, not by policy.
-Source: the "MVP architecture" diagram (newest), then
-`docs/local/ARCHITECTURE.md` and the architecture review. Where they differ,
-the diagram wins. Items marked *(carried over)* come from the older
-architecture doc and are not contradicted by the diagram, but not restated
-there either.
+Source: the "MVP architecture" diagram (newest), then `docs/architecture.md`
+(interim draft) and the architecture review. Where they differ, the diagram
+wins. Items marked *(carried over)* come from the older architecture doc and
+are not contradicted by the diagram, but not restated there either.
 
 ## Identity
 

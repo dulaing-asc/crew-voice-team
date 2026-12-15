@@ -38,8 +38,8 @@ enforce anything yet: add the rule tests when you add or change a rule in
   are real.
 - The database must be built by the same script as local dev
   (`infrastructure/docker/postgres/init/01-modules.sh`), so every module's
-  schema and role exists. That script still creates the older `users` and
-  `conversations` schemas; update it to the new module set first. Which
+  schema and role exists (`surveys`, `responses`, `feedback`, `audit`; Identity has
+  none). Which
   runner provides the database (Testcontainers or the compose database) is
   not decided; Testcontainers is recommended because it never touches local
   data. It needs a package added to `IntegrationTests`.

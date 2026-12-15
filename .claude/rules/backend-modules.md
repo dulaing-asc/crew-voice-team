@@ -9,12 +9,12 @@ paths:
 
 Modules per the newest diagram: **Identity** (stateless, no database),
 **Surveys**, **Responses**, **Feedback**, plus the **audit** schema.
-The scaffold still has Users, Surveys and Responses; Identity and Feedback
-are not scaffolded yet. Ask before renaming or restructuring.
+All four modules are scaffolded (five empty projects each). The audit schema
+has no module code yet. Ask before restructuring.
 
 Layout for a data module: `<M>.Contracts`, `<M>.Api`, `<M>.Application`,
 `<M>.Domain`, `<M>.Infrastructure`. Identity has no `Domain` data model and no
-`Infrastructure` `DbContext`; confirm its project layout before creating it.
+`Infrastructure` `DbContext`. The five empty projects are kept for now.
 
 ## Project references
 

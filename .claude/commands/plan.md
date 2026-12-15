@@ -7,7 +7,7 @@ Plan the implementation of spec `$ARGUMENTS`.
 
 1. Find the spec in `docs/specs/`. Read it fully. If its status is not
    `Approved`, or it has open questions, stop and say so.
-2. Read `docs/local/ARCHITECTURE.md` sections that apply, and
+2. Read `docs/architecture.md` sections that apply, and
    `.claude/rules/`.
 3. Produce a plan with: modules and Contracts touched, new or changed
    endpoints, data and migrations (which schema), background jobs, and the

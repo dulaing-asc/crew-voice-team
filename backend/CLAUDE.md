@@ -17,12 +17,11 @@ tests/IntegrationTests    real PostgreSQL, schema and role checks
 
 ## Modules
 
-Target design (newest diagram): **Identity** (stateless, no database),
-**Surveys**, **Responses**, **Feedback**, and an **audit** schema.
-
-The scaffold has `Users`, `Surveys` and `Responses` only. `Users` is to
-become Identity, which has no schema and no `DbContext`. Feedback is not
-scaffolded. Do not rename or restructure without asking.
+**Identity** (stateless, no database), **Surveys**, **Responses**,
+**Feedback**, and an **audit** schema. All four modules are scaffolded as five
+empty projects each; Identity has no `DbContext` and an architecture test
+forbids a database package there. The audit schema has no module code yet
+(OD-3 in `docs/architecture.md`).
 
 ## Rules and commands
 
